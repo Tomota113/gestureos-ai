@@ -10,7 +10,9 @@ backups/
 data/processed/
 data/augmented/
 data/external/
-models/
+models/*
+!models/magic_wand_digits.tflite
+!models/README.md
 experiments/
 *.pyc
 *.egg-info/
