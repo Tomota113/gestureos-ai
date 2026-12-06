@@ -82,7 +82,8 @@ class SerialLink:
     def __init__(self, port=None, *, transport=None, raw_log=None):
         if transport is None:
             import serial  # pyserial; imported here so tests run without it.
-            transport = serial.Serial(port, BAUDRATE, timeout=0.2)
+            transport = serial.Serial(port, BAUDRATE, timeout=0.2)  # Opening resets the Uno.
+            transport.reset_input_buffer()  # Drop bytes left from before the reset.
         self.transport = transport
         self.raw_log = raw_log
         self.frames = queue.Queue()

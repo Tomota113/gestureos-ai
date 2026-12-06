@@ -14,6 +14,18 @@ constexpr uint8_t kRegPowerManagement1 = 0x6B;
 constexpr uint8_t kRegPowerManagement2 = 0x6C;
 constexpr uint8_t kRegWhoAmI = 0x75;
 
+// True if an external pull-up (the GY-521 resistors) pulls the line high:
+// discharge it, release it without the internal pull-up, read it 5 us later.
+// A floating, unconnected line stays low that briefly.
+bool hasExternalPullup(uint8_t pin) {
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
+  delayMicroseconds(10);
+  pinMode(pin, INPUT);
+  delayMicroseconds(5);
+  return digitalRead(pin) == HIGH;
+}
+
 int16_t word(const uint8_t* bytes) {
   return static_cast<int16_t>((static_cast<uint16_t>(bytes[0]) << 8) | bytes[1]);
 }
@@ -37,34 +49,48 @@ bool Mpu6050::writeChecked(uint8_t reg, uint8_t value) {
   return readBytes(reg, &actual, 1) && actual == value;
 }
 
-bool Mpu6050::begin() {
+InitResult Mpu6050::begin() {
   Wire.begin();
   Wire.setClock(100000);
   Wire.setWireTimeout(3000, true);  // Never hang the loop on a stuck bus.
   address_ = 0;
+  identity_ = 0;
+  bool acknowledged = false;
   const uint8_t candidates[] = {0x68, 0x69};  // AD0 low / high.
   for (uint8_t candidate : candidates) {
     address_ = candidate;
     uint8_t identity = 0;
-    if (readBytes(kRegWhoAmI, &identity, 1) && identity == 0x68) break;
+    if (readBytes(kRegWhoAmI, &identity, 1)) {
+      acknowledged = true;
+      identity_ = identity;
+      if (identity == 0x68) break;
+    }
     address_ = 0;
   }
-  if (address_ == 0) return false;
+  if (address_ == 0) {
+    if (acknowledged) return InitResult::BadIdentity;
+    Wire.end();  // Releases A4/A5 and their internal pull-ups for the probe.
+    sdaPullup_ = hasExternalPullup(SDA);
+    sclPullup_ = hasExternalPullup(SCL);
+    return InitResult::NoAck;
+  }
 
   // Reset explicitly; the reset bit self-clears, so it is not read back.
   Wire.beginTransmission(address_);
   Wire.write(kRegPowerManagement1);
   Wire.write(0x80);
-  if (Wire.endTransmission() != 0) return false;
+  if (Wire.endTransmission() != 0) return InitResult::ConfigFailed;
   delay(100);
-  if (!writeChecked(kRegPowerManagement1, 0x01)) return false;  // Wake, X gyro PLL.
+  if (!writeChecked(kRegPowerManagement1, 0x01)) return InitResult::ConfigFailed;  // Wake, X gyro PLL.
   delay(100);
   // DLPF_CFG=4 (~20 Hz) -> 1 kHz internal rate; divider 9 -> 100 Hz.
-  return writeChecked(kRegPowerManagement2, 0x00) && writeChecked(kRegConfig, 0x04) &&
-         writeChecked(kRegSampleRateDivider, 1000 / kRateHz - 1) &&
-         writeChecked(kRegGyroConfig, 0x18) &&   // +/-2000 deg/s.
-         writeChecked(kRegAccelConfig, 0x08) &&  // +/-4 g.
-         writeChecked(kRegIntEnable, 0x01);      // DATA_RDY flag, polled.
+  const bool configured =
+      writeChecked(kRegPowerManagement2, 0x00) && writeChecked(kRegConfig, 0x04) &&
+      writeChecked(kRegSampleRateDivider, 1000 / kRateHz - 1) &&
+      writeChecked(kRegGyroConfig, 0x18) &&   // +/-2000 deg/s.
+      writeChecked(kRegAccelConfig, 0x08) &&  // +/-4 g.
+      writeChecked(kRegIntEnable, 0x01);      // DATA_RDY flag, polled.
+  return configured ? InitResult::Ok : InitResult::ConfigFailed;
 }
 
 ReadResult Mpu6050::read(RawSample& sample) {

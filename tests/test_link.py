@@ -33,7 +33,8 @@ class ParseTest(unittest.TestCase):
     def test_frame_kinds(self):
         self.assertEqual(parse_line(seal("S,calib_retry")), Status("calib_retry"))
         self.assertEqual(parse_line(seal("A,65535,4294967295")), Ack(65535, 2**32 - 1))
-        self.assertEqual(parse_line(seal("E,imu_init")), DeviceError("imu_init"))
+        self.assertEqual(parse_line(seal("E,imu_noack")), DeviceError("imu_noack"))
+        self.assertEqual(parse_line(seal("E,imu_id_70")), DeviceError("imu_id_70"))
         self.assertFalse(parse_line(seal("H,mw1,100,8192,164,0,0,0,fail")).calibrated)
 
     def test_rejections(self):

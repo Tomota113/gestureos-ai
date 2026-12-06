@@ -2,7 +2,7 @@ PROJECT: Magic Wand IA (ex GestureOS AI)
 DATE: 2026-12-06
 ARCHITECTURE: Arduino Uno (MPU6050 GY-521 I2C A4/A5 + LCD 16x2 parallel 4-bit RS12 E11 D4-5 D5-4 D6-3 D7-2) streams IMU at 100 Hz over 115200 baud; PC Python runs the TFLM magic_wand pipeline (stroke -> 32x32 raster -> pretrained 10-digit model) and sends the result to the LCD. NO servo (user decision 2026-12-06). ESP32 architecture archived at tag esp32-m13.
 BRANCH: pivot-uno-pc
-STATUS: J1-J7 done (software). Physical validation pending (user).
+STATUS: J1-J7 done (software). J8 first flash: IMU stream validated at rest; strokes/axes/accuracy pending.
 
 J1: firmware/uno builds (pio, RAM 899/2048 B, Flash 10190/32256 B); native core tests OK (protocol mw1, CRC, commands, calibration, LCD text). docs/protocol.md. No flash, no hardware run.
 
@@ -24,3 +24,5 @@ J5: collect.py (guided prompts on console+LCD, keep/retry/quit, exclusive sessio
 J6: evaluate.py — live guided trials (prompt on LCD, confusion matrix incl. INCONNU column, latency stages: motion end->detection [Uno clock, estimate], detection->send [PC], send->ack [serial+LCD], serial ping baseline) and --offline on strokes.json; reports in reports/evaluations/<time>/ (simulation: work/evaluations-simulation/) with results.json, summary.md, confusion.png, serial.raw; never overwrites. CLI run in simulation + offline on public digits (993/1000, pipeline check only). 26 tests OK.
 
 J7: README (architecture, real status table, wiring tables + ASCII diagram, axis mounting table, install, usage, MPU6050->model adaptation table, structure, physical validation checklist, provenance), requirements.txt (pinned, resolves in .venv-wand), editable install checked, AGENT_STATE/ANTIGRAVITY_HANDOFF/decisions updated.
+
+J8 (2026-12-06, user-approved flash): real Uno run. IMU detected, calibration OK, 100.2 Hz, 0 seq gaps, ping 3.5 ms, LCD ack 10 ms, accel norm at rest 1.17 g. Fixes: detailed IMU errors + pull-up probe, calibration settle samples, LCD row cache, reset_input_buffer. Raw captures kept in reports/hardware/uno-first-boot-20261206_*.serial. Flash writes intermittently miss one byte (verify catches it).

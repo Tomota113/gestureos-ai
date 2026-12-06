@@ -10,6 +10,9 @@ struct RawSample {
 
 enum class ReadResult { NoData, Sample, Error };
 
+// Why begin() failed, reported to the PC for wiring diagnosis.
+enum class InitResult { Ok, NoAck, BadIdentity, ConfigFailed };
+
 class Mpu6050 {
  public:
   // Accelerometer +/-4 g (8192 LSB/g), gyroscope +/-2000 deg/s (16.4 LSB per
@@ -18,12 +21,20 @@ class Mpu6050 {
   static constexpr uint16_t kAccelLsbPerG = 8192;
   static constexpr uint16_t kGyroLsbPerDpsX10 = 164;
 
-  bool begin();
+  InitResult begin();
   ReadResult read(RawSample& sample);
   uint8_t address() const { return address_; }
+  // Last WHO_AM_I value read (0 if no device acknowledged).
+  uint8_t identity() const { return identity_; }
+  // After NoAck: whether SDA (A4) / SCL (A5) showed an external pull-up.
+  bool sdaPullup() const { return sdaPullup_; }
+  bool sclPullup() const { return sclPullup_; }
 
  private:
   uint8_t address_ = 0;
+  uint8_t identity_ = 0;
+  bool sdaPullup_ = false;
+  bool sclPullup_ = false;
   bool readBytes(uint8_t reg, uint8_t* data, uint8_t size);
   bool writeChecked(uint8_t reg, uint8_t value);
 };

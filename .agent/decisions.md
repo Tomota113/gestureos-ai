@@ -73,3 +73,5 @@
 - Pivot : environnement .venv-wand (Python 3.12, TensorFlow 2.22) ; l'ancien .venv 3.14 n'est pas touché.
 
 - 2026-12-06 — Validation physique rapportée par l'utilisateur (via une session annexe) : LCD fonctionnel avec HelloWorld LiquidCrystal(12, 11, 5, 4, 3, 2), V0 directement sur GND, rétroéclairage BLA sur 3,3 V sans résistance. GY-521 câblé, non testé. IMU, cadence et axes toujours en attente.
+
+- 2026-12-06 — Premier flash (approuvé par l'utilisateur) : mesures réelles au repos dans .agent/CHECKPOINT.md. Codes d'erreur IMU détaillés et sonde de pull-up ; 50 échantillons d'attente avant calibration (le premier essai échouait toujours) ; le LCD ne réécrit que les lignes modifiées (une écriture complète, ~11 ms, faisait perdre un échantillon). Vérification avrdude obligatoire après flash (octets non écrits intermittents).

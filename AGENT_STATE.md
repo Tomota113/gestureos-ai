@@ -1,6 +1,6 @@
 # Magic Wand IA — état de reprise des agents
 
-Mis à jour : 2026-12-06 — pivot Arduino Uno + PC, jalons logiciels J1–J7 terminés (branche `pivot-uno-pc`).
+Mis à jour : 2026-12-06 — pivot Arduino Uno + PC, jalons logiciels J1–J7 terminés, premier flash fait (branche `pivot-uno-pc`).
 
 ## Architecture actuelle
 Arduino Uno (MPU6050 GY-521 en I2C, LCD 16×2 parallèle 4 bits) : acquisition à 100 Hz
@@ -19,9 +19,11 @@ L'architecture ESP32 (M1–M13) est archivée sous le tag `esp32-m13`.
 - Suite : `.venv-wand/bin/python -m unittest discover -s tests -t .` (26 tests OK).
 
 ## À faire, dépendant de l'utilisateur
-LCD validé par l'utilisateur (exemple HelloWorld, câblage dans `.agent/PROJECT_STATE.md`) ; GY-521 câblé mais non testé. Restent : flashage, axes, cadence réelle, précision et latence réelles, collecte de
-plusieurs séances puis réentraînement. Aucun résultat matériel ni score sur les données de
-l'utilisateur n'existe. Les scores sur données publiques ou simulées ne sont pas des mesures.
+Firmware flashé sur l'Uno (2026-12-06) : IMU détectée, calibration OK, 100,2 Hz, 0 trame perdue au
+repos, ping 3,5 ms, accusé LCD 10 ms (captures brutes `reports/hardware/uno-first-boot-*`).
+Restent : confirmation visuelle des écrans LCD, axes, tracés réels, précision et latence réelles,
+collecte de plusieurs séances puis réentraînement. Aucun score sur les données de l'utilisateur
+n'existe. Les scores sur données publiques ou simulées ne sont pas des mesures.
 
 ## Données à préserver
 `data/raw`, `data/pending`, `data/session_notes` (captures ESP32), `backups/`,

@@ -5,6 +5,7 @@
 #include <Arduino.h>
 #include <LiquidCrystal.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "gyro_calibration.h"
 #include "lcd_text.h"
@@ -16,6 +17,10 @@ constexpr uint32_t kBaud = 115200;
 constexpr uint8_t kMaxCalibrationAttempts = 5;
 constexpr uint8_t kMaxConsecutiveI2cErrors = 10;
 constexpr uint32_t kSensorRetryMs = 2000;
+// Samples ignored before each calibration: the gyroscope output settles after
+// wake-up (first hardware boot always failed the stillness check without it),
+// and the user gets time to put the wand down after a C command.
+constexpr uint8_t kCalibrationSettleSamples = 50;
 
 enum class State { SensorError, Calibrating, Streaming };
 
@@ -26,17 +31,27 @@ wand::LineReader reader;
 State state = State::SensorError;
 int16_t gyroOffset[3] = {0, 0, 0};
 uint8_t calibrationAttempts = 0;
+uint8_t settleSamples = 0;
 uint8_t consecutiveErrors = 0;
 uint16_t sequence = 0;
 uint32_t lastSensorRetryMs = 0;
 char frame[wand::kMaxFrameLength];
 
+lcd_text::Frame shown = {};  // Rows on the LCD; empty strings force the first write.
+
+// Writes only the rows that changed: one 16-char row blocks the loop ~5 ms,
+// both rows ~11 ms, which exceeds the 10 ms sample period (a sample was lost).
 void show(lcd_text::Screen screen, const char* detail = nullptr) {
   const lcd_text::Frame text = lcd_text::render(screen, detail);
-  lcd.setCursor(0, 0);
-  lcd.print(text.top);
-  lcd.setCursor(0, 1);
-  lcd.print(text.bottom);
+  if (strcmp(text.top, shown.top) != 0) {
+    lcd.setCursor(0, 0);
+    lcd.print(text.top);
+  }
+  if (strcmp(text.bottom, shown.bottom) != 0) {
+    lcd.setCursor(0, 1);
+    lcd.print(text.bottom);
+  }
+  shown = text;
 }
 
 void sendBody(int length) {
@@ -58,6 +73,7 @@ void enterSensorError(const char* reason) {
 
 void startCalibration(bool retry) {
   calibration.reset();
+  settleSamples = kCalibrationSettleSamples;
   state = State::Calibrating;
   sendText("S", retry ? "calib_retry" : "calibrating");
   show(retry ? lcd_text::Screen::CalibrationRetry : lcd_text::Screen::Calibrating);
@@ -75,8 +91,18 @@ void startStreaming(bool calibrated) {
 
 void initSensor() {
   consecutiveErrors = 0;
-  if (!imu.begin()) {
-    enterSensorError("imu_init");
+  const InitResult init = imu.begin();
+  if (init != InitResult::Ok) {
+    char reason[21];
+    if (init == InitResult::NoAck) {  // Nothing at 0x68/0x69; pull-ups seen per line.
+      snprintf(reason, sizeof(reason), "imu_noack_sda%dscl%d", imu.sdaPullup() ? 1 : 0,
+               imu.sclPullup() ? 1 : 0);
+    } else if (init == InitResult::BadIdentity) {
+      snprintf(reason, sizeof(reason), "imu_id_%02x", imu.identity());  // Unexpected WHO_AM_I.
+    } else {
+      snprintf(reason, sizeof(reason), "imu_config");     // Register write/read-back failed.
+    }
+    enterSensorError(reason);
     return;
   }
   calibrationAttempts = 0;
@@ -162,7 +188,11 @@ void readSensor() {
   if (result != ReadResult::Sample) return;
   consecutiveErrors = 0;
   if (state == State::Calibrating) {
-    if (calibration.add(sample.gyro)) finishCalibration();
+    if (settleSamples > 0) {
+      --settleSamples;
+    } else if (calibration.add(sample.gyro)) {
+      finishCalibration();
+    }
   } else {
     streamSample(sample);
   }

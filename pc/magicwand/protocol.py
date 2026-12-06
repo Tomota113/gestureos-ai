@@ -16,7 +16,7 @@ _PATTERNS = {
     "H": re.compile(rf"H,(mw1),{_UINT},{_UINT},{_UINT},{_INT},{_INT},{_INT},(ok|fail)\Z"),
     "D": re.compile(rf"D,{_UINT},{_UINT},{_INT},{_INT},{_INT},{_INT},{_INT},{_INT},{_UINT}\Z"),
     "A": re.compile(rf"A,{_UINT},{_UINT}\Z"),
-    "E": re.compile(r"E,([a-z_]{1,20})\Z"),
+    "E": re.compile(r"E,([a-z0-9_]{1,20})\Z"),
 }
 
 

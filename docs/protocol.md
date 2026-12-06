@@ -20,7 +20,7 @@ Une ligne dont le CRC est faux est rejetée par le PC.
 | `H` | `H,mw1,<rate_hz>,<acc_lsb_g>,<gyro_lsb_dps_x10>,<gox>,<goy>,<goz>,<calib>` | En-tête de flux, envoyé après chaque calibration. `calib` = `ok` ou `fail` |
 | `D` | `D,<seq>,<t_us>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>,<sat>` | Un échantillon IMU |
 | `A` | `A,<id>,<t_us>` | Accusé d'une commande `G` (après l'écriture LCD) ou `P` |
-| `E` | `E,<code>` | Erreur : `imu_init`, `i2c`, `bad_cmd`, `cmd_too_long` |
+| `E` | `E,<code>` | Erreur : `imu_noack_sda<0|1>scl<0|1>` (rien ne répond en 0x68/0x69 ; 1 = résistance de tirage externe détectée sur la ligne, donc module relié et alimenté sur cette ligne), `imu_id_<xx>` (WHO_AM_I inattendu, en hexadécimal), `imu_config` (écriture/relecture de registre en échec), `i2c`, `bad_cmd`, `cmd_too_long` |
 
 ### Champs de `H`
 
@@ -31,7 +31,8 @@ Valeurs actuelles : `H,mw1,100,8192,164,<gox>,<goy>,<goz>,ok`.
 - `gyro_lsb_dps_x10` = 164 : 16,4 LSB par °/s, plage ±2000 °/s (la plage de
   l'exemple magic_wand d'origine, LSM9DS1).
 - `gox,goy,goz` : décalages du gyroscope en LSB, mesurés au démarrage
-  (moyenne de 200 échantillons, soit 2 s, baguette immobile). L'immobilité est
+  (50 échantillons de stabilisation ignorés, puis moyenne de 200 échantillons,
+  soit 2,5 s en tout, baguette immobile). L'immobilité est
   exigée : écart crête à crête ≤ 64 LSB (3,9 °/s) sur chaque axe, sinon reprise.
   Après 5 essais en échec, les décalages valent 0 et `calib=fail` ; le PC
   garde de toute façon l'estimation de dérive de magic_wand.
@@ -83,6 +84,6 @@ PC : G,1,CHIFFRE : 3
 Uno: A,1,9134001*…              (LCD : MAGIC WAND IA / CHIFFRE : 3)
 ```
 
-Si le MPU6050 ne répond pas : `E,imu_init` (LCD : `ERREUR CAPTEUR / VERIF.
+Si le MPU6050 n'est pas initialisé : `E,imu_noack_sda…scl…`, `E,imu_id_<xx>` ou `E,imu_config` (LCD : `ERREUR CAPTEUR / VERIF.
 CABLAGE`), avec une nouvelle tentative toutes les 2 s. Après 10 erreurs I2C
 consécutives : `E,i2c`, puis nouvelle détection du capteur.
