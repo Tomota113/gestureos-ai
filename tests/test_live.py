@@ -68,7 +68,7 @@ class SimulatedChainTest(unittest.TestCase):
             link.close()
         texts = [text for _, text, _, _ in session.completed]
         self.assertEqual(texts, fake.shown)       # Every result reached the LCD, in order.
-        self.assertEqual(texts, ["1", "4", "7"])
+        self.assertEqual(texts, ["CHIFFRE : 1", "CHIFFRE : 4", "CHIFFRE : 7"])
         for result, _, host_send, host_ack in session.completed:
             self.assertLessEqual(result.host_detect, host_send)
             self.assertLess(host_send, host_ack)

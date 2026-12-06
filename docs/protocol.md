@@ -62,13 +62,14 @@ uniquement. Une ligne trop longue ou contenant un octet non imprimable donne
 
 | Commande | Effet | Réponse |
 |---|---|---|
-| `G,<id>,<texte>` | Affiche `RESULTAT :` sur la ligne 1 et `<texte>` (1 à 16 caractères, virgules permises) sur la ligne 2 | `A,<id>,<t_us>` après l'écriture LCD |
+| `G,<id>,<texte>` | Affiche `MAGIC WAND IA` sur la ligne 1 et `<texte>` (1 à 16 caractères, virgules permises) sur la ligne 2 | `A,<id>,<t_us>` après l'écriture LCD |
 | `P,<id>` | Ping (mesure de l'aller-retour) | `A,<id>,<t_us>` |
 | `C` | Relance la calibration du gyroscope (ou la détection du capteur s'il était en erreur) | `S,calibrating` puis `H,…` |
 
 `id` est un entier décimal de 0 à 65535, sans zéro de tête superflu (au plus
-5 chiffres). Le PC envoie par exemple `G,42,3` pour afficher le chiffre 3, ou
-`G,43,INCONNU` pour un tracé rejeté.
+5 chiffres). Le PC envoie par exemple `G,42,CHIFFRE : 3` pour un chiffre
+reconnu, `G,43,INCONNU` pour un tracé rejeté, ou `G,44,TRACEZ UN 3` pendant la
+collecte.
 
 ## Séquence type
 
@@ -78,8 +79,8 @@ Uno: S,calibrating*…            (LCD : CALIBRATION / NE PAS BOUGER)
 Uno: H,mw1,100,8192,164,-12,7,30,ok*…   (LCD : MAGIC WAND IA / PRET - TRACEZ)
 Uno: D,0,8123456,120,-340,8190,-4,2,1,0*…
 Uno: D,1,8133460,…
-PC : G,1,3
-Uno: A,1,9134001*…              (LCD : RESULTAT : / 3)
+PC : G,1,CHIFFRE : 3
+Uno: A,1,9134001*…              (LCD : MAGIC WAND IA / CHIFFRE : 3)
 ```
 
 Si le MPU6050 ne répond pas : `E,imu_init` (LCD : `ERREUR CAPTEUR / VERIF.

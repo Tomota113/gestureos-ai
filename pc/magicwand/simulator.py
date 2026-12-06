@@ -75,14 +75,17 @@ class FakeUno:
 
     `motion` yields (accel_g, gyro_dps) tuples, one per 10 ms; once exhausted
     the simulated wand rests with gravity `rest_accel`. With realtime=True the
-    frames are paced at 100 Hz like the real board. After `max_frames` D
+    frames are paced at 100 Hz like the real board (`speed` times faster in
+    tests; the timestamps stay at 100 Hz). After `max_frames` D
     frames the board goes silent (readline returns b"" like a serial timeout).
     """
 
     def __init__(self, motion=(), *, realtime=False, start_us=3_000_000,
-                 rest_accel=(0.0, 0.0, 1.0), gyro_offset=(0, 0, 0), max_frames=None):
+                 rest_accel=(0.0, 0.0, 1.0), gyro_offset=(0, 0, 0), max_frames=None,
+                 speed=1.0):
         self.motion = iter(motion)
         self.realtime = realtime
+        self.speed = speed
         self.rest_accel = rest_accel
         self.max_frames = max_frames
         self.frames_sent = 0
@@ -120,7 +123,7 @@ class FakeUno:
             return b""
         self.frames_sent += 1
         if self.realtime:
-            self._next_time += 1 / RATE_HZ
+            self._next_time += 1 / (RATE_HZ * self.speed)
             delay = self._next_time - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)
@@ -139,7 +142,7 @@ class FakeUno:
             return seal("E,cmd_too_long")
         show, ping = _SHOW.fullmatch(line), _PING.fullmatch(line)
         if show and int(show.group(1)) <= 65535:
-            self.lcd = ["RESULTAT :", show.group(2)]
+            self.lcd = ["MAGIC WAND IA", show.group(2)]
             self.shown.append(show.group(2))
             return seal(f"A,{show.group(1)},{self.t_us % 2**32}")
         if ping and int(ping.group(1)) <= 65535:

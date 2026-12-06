@@ -79,7 +79,7 @@ class LiveSession:
     @staticmethod
     def _text(result):
         p = result.prediction
-        return p.label if p.accepted else UNKNOWN_TEXT
+        return f"CHIFFRE : {p.label}" if p.accepted else UNKNOWN_TEXT
 
     def handle(self, sample, host_time):
         result = self.recognizer.push(sample, host_time)

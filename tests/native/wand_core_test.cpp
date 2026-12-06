@@ -111,7 +111,7 @@ static void testCalibration() {
 
 static void testLcd() {
   lcd_text::Frame f = lcd_text::render(lcd_text::Screen::Result, "3");
-  CHECK(strcmp(f.top, "RESULTAT :      ") == 0);
+  CHECK(strcmp(f.top, "MAGIC WAND IA   ") == 0);
   CHECK(strcmp(f.bottom, "3               ") == 0);
   f = lcd_text::render(lcd_text::Screen::Result, "0123456789ABCDEFXYZ");
   CHECK(strcmp(f.bottom, "0123456789ABCDEF") == 0);

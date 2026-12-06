@@ -36,7 +36,7 @@ Frame render(Screen screen, const char* detail) {
       fillRow(frame.bottom, "PRET - TRACEZ");
       break;
     case Screen::Result:
-      fillRow(frame.top, "RESULTAT :");
+      fillRow(frame.top, "MAGIC WAND IA");
       fillRow(frame.bottom, detail);
       break;
     case Screen::SensorError:

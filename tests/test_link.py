@@ -106,7 +106,7 @@ class SimulatedLinkTest(unittest.TestCase):
             link.send(command_show(5, "7"))
             frame, _ = link.get(timeout=2)
             self.assertEqual(frame, Ack(5, 3_000_000 + 200 * 10_000))
-            self.assertEqual(fake.lcd, ["RESULTAT :", "7"])
+            self.assertEqual(fake.lcd, ["MAGIC WAND IA", "7"])
             self.assertEqual(link.bad_lines, 1)
             self.assertEqual(stream.lost_frames, 0)
         finally:
