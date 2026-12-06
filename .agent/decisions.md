@@ -71,3 +71,5 @@
 - Pivot : seuil INCONNU = 0,75 du notebook officiel, score softmax non calibré, jamais affiché comme une confiance en pourcentage sur le LCD.
 - Pivot : le score sur données publiques (993/1000) n'est qu'un contrôle du pipeline (environ 80 % de ces tracés ont entraîné le modèle). La simulation (digit_motion : roulis et accélérations synthétiques) sert seulement aux tests ; en séance continue, environ 13 % de détections parasites, limite documentée.
 - Pivot : environnement .venv-wand (Python 3.12, TensorFlow 2.22) ; l'ancien .venv 3.14 n'est pas touché.
+
+- 2026-12-06 — Validation physique rapportée par l'utilisateur (via une session annexe) : LCD fonctionnel avec HelloWorld LiquidCrystal(12, 11, 5, 4, 3, 2), V0 directement sur GND, rétroéclairage BLA sur 3,3 V sans résistance. GY-521 câblé, non testé. IMU, cadence et axes toujours en attente.

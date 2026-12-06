@@ -63,8 +63,11 @@ le PC.
 | 15 | A (rétroéclairage +) | 5V, via 220 Ω si le module n'a pas de résistance |
 | 16 | K (rétroéclairage −) | GND |
 
-Sans potentiomètre : reliez V0 à GND par une résistance d'environ 1 à 2,2 kΩ
-(à ajuster ; V0 directement sur GND donne souvent des carrés noirs).
+Sans potentiomètre : V0 directement sur GND fonctionne sur le module de ce
+projet (vérifié avec l'exemple HelloWorld de LiquidCrystal). Si l'affichage
+est trop sombre (carrés noirs), mettez une résistance d'environ 1 à 2,2 kΩ
+entre V0 et GND. Sur ce même module, le rétroéclairage (BLA) est branché sur
+3,3 V sans résistance.
 
 ### MPU6050 (GY-521) en I2C
 

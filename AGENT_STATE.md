@@ -19,7 +19,7 @@ L'architecture ESP32 (M1–M13) est archivée sous le tag `esp32-m13`.
 - Suite : `.venv-wand/bin/python -m unittest discover -s tests -t .` (26 tests OK).
 
 ## À faire, dépendant de l'utilisateur
-Câblage, flashage, axes, cadence réelle, précision et latence réelles, collecte de
+LCD validé par l'utilisateur (exemple HelloWorld, câblage dans `.agent/PROJECT_STATE.md`) ; GY-521 câblé mais non testé. Restent : flashage, axes, cadence réelle, précision et latence réelles, collecte de
 plusieurs séances puis réentraînement. Aucun résultat matériel ni score sur les données de
 l'utilisateur n'existe. Les scores sur données publiques ou simulées ne sont pas des mesures.
 

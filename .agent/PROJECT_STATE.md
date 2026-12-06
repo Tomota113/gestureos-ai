@@ -11,7 +11,7 @@ UPSTREAM: tensorflow/tflite-micro-arduino-examples@7948b85e (archived), examples
 ENV: .venv-wand (Python 3.12, tensorflow 2.22.0, numpy 2.5.5, matplotlib 3.11.2, pyserial 3.5). Old .venv (3.14) untouched.
 
 USER DATA: data/raw, data/pending, data/session_notes, backups/, reports/hardware untouched.
-HARDWARE: nothing wired/flashed; all physical validation pending (user wires later).
+HARDWARE: PHYSICAL (reported by the user via a side session, 2026-12-06): LCD 16x2 parallel wired and working with the Arduino LiquidCrystal HelloWorld example, LiquidCrystal(12, 11, 5, 4, 3, 2) -> 'hello, world!'. Actual wiring: VSS->GND, VDD->5V, V0->GND direct (no potentiometer), RS->D12, RW->GND, E->D11, D0-D3 unconnected, D4->D5, D5->D4, D6->D3, D7->D2, BLA->3.3V (no resistor), BLK->GND. GY-521 wired per plan (VCC 5V, GND, SCL A5, SDA A4, AD0/INT unconnected) but NOT tested: waits for the Uno firmware flash. D9 free (no servo). Still pending: IMU, real rate, axes, our firmware's LCD screens, accuracy/latency.
 
 J2: pc/magicwand protocol.py (strict mw1 parser, CRC, commands), link.py (SerialLink thread, SampleConverter units/axis map/micros wrap/lost frames), simulator.py (FakeUno, SIMULATION only). Python parser accepts frames produced by the real C++ encoder. 8 tests OK.
 
