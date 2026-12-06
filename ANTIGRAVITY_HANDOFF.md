@@ -4,7 +4,7 @@
 L'utilisateur envoie le texte ci-dessous à Antigravity ; aucun numéro de
 jalon n'est figé dans le prompt.
 
-> Tu prends temporairement la responsabilité d'ingénierie du dépôt GestureOS AI
+> Tu prends temporairement la responsabilité d'ingénierie du dépôt Magic Wand IA (ex GestureOS AI)
 > dans ce même répertoire. Codex est arrêté et n'édite aucun fichier en
 > parallèle. L'utilisateur t'autorise explicitement à modifier les fichiers
 > nécessaires au prochain travail inachevé pendant ce relais ; cette
@@ -20,7 +20,7 @@ jalon n'est figé dans le prompt.
 >
 > Travaille par jalon borné. Préserve les captures RAW, pending, les notes et
 > toute modification utilisateur préexistante. N'invente ni données réelles,
-> ni score ML, ni test matériel, ni niveau de quota. Ne flashe pas l'ESP32 et
+> ni score ML, ni test matériel, ni niveau de quota. Ne flashe pas l'Arduino Uno et
 > n'achète pas de crédits. Pour chaque changement, réalise toi-même les tests
 > et builds appropriés, corrige les échecs et contrôle le diff avant un commit
 > ciblé. Les validations logicielles restent distinctes des validations

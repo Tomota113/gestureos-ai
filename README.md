@@ -1,108 +1,310 @@
-# GestureOS AI
+# Magic Wand IA
 
-Contrôleur gestuel TinyML sur ESP32 + MPU6050, avec interface LCD 1602.
-L'objectif est une reconnaissance locale fiable, avec rejet UNKNOWN et modes
-ROBOT, SMART CONTROL, PRESENTATION, GAME, MACRO et CUSTOM.
+Baguette magique qui reconnaît les **chiffres 0 à 9 tracés en l'air**.
 
-**État réel : collecte physique commencée, logiciels de collecte et d’inférence PC prêts.**
-Trois captures MPU6050 réelles de gauche ont été revérifiées à la reprise M6.
-Le rapport de banc de 60 s conservé est en échec ; sa validation reste à refaire.
-La carte répond au bootloader : ESP32-D0WDQ6 révision 1, Flash 4 Mo, CP2102.
-Les deux firmwares compilent ; les tests C++ natifs du précédent jalon passent.
-La suite Python passe : **100 tests**. Elle couvre aussi la sélection M7 sur scores analytiques, sans
-mesure ML réelle.
-Aucun modèle de gestes entraîné, score de précision ou test d’actionneur n’existe encore.
+- Une **Arduino Uno** lit un MPU6050 (GY-521) à 100 Hz, envoie les mesures au PC
+  et affiche le résultat sur un **LCD 16×2**.
+- Le **PC (Python)** fait la reconnaissance. Il réimplémente le traitement de
+  l'exemple officiel TensorFlow Lite Micro « magic_wand » (gyroscope → trait 2D
+  → image 32×32) et utilise son modèle `.tflite` pré-entraîné, chargé avec
+  `tf.lite.Interpreter`.
 
-Le chargeur, les splits par session/sujet et le prétraitement à 64 caractéristiques
-avec normalisation ajustée sur le train sont également prêts.
-Le lanceur RF/SVM/MLP et ses journaux d’expériences sont prêts, avec comparaison
-sur validation et test final réservé. Aucun entraînement réel n’a été lancé.
-M6 ajoute le diagnostic sur capture, les scores RF/SVM/MLP et le rejet UNKNOWN,
-avec une politique non configurée par défaut et aucune action matérielle.
-M7 ajoute la recherche de seuils sur validation, bloquée sans contraintes
-explicites ou sans données et modèle réels adéquats.
-M8 prépare les textes du LCD 1602 et compile les deux profils ESP32 ;
-l’affichage physique reste à tester après le câblage.
-
-## Lire en premier
-
-- [Inférence PC et rejet UNKNOWN](outputs/inference-guide.md)
-- [Sélection des seuils UNKNOWN](outputs/threshold-selection-guide.md)
-- [Préparation logicielle du LCD 1602](outputs/lcd1602-software-guide.md)
-- [Collecter tes gestes sans Wi-Fi](outputs/COLLECTE_SANS_WIFI.md)
-- Lanceur local : `bash outputs/LANCER_COLLECTE.sh` (premier test matériel à réaliser selon le guide).
-- [Baselines RF/SVM/MLP et expériences](outputs/baselines-guide.md)
-- [Prétraitement et caractéristiques](outputs/preprocessing-guide.md)
-- [Préparation et partitions du dataset](outputs/dataset-preparation-guide.md)
-- [Audit et architecture proposée](outputs/phase-0-audit.md)
-- [Premier test : câblage, commandes, critères](outputs/first-mpu6050-test.md)
-- [Collecte de gestes : logiciel prêt et procédure future](outputs/dataset-collection-guide.md)
-- [Architecture évolutive](docs/architecture.md)
-- [Revue Antigravity et décisions](docs/antigravity-review.md)
-- [État de reprise](.agent/PROJECT_STATE.md)
-- [Prochaine action exacte](.agent/NEXT_ACTION.md)
-- Brief et protocole complets : `docs/requirements/`.
-
-## Installation minimale déjà effectuée
-
-L'environnement `.venv` utilise le Python système 3.14.4, pyserial 3.5 et
-le paquet local `gestureos` 0.1.0 installé en mode éditable.
-Il est séparé du Python interne de PlatformIO. Pour le recréer s'il manque :
-
-```bash
-/usr/bin/python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+```
+ MPU6050 ──I2C──► Arduino Uno ──USB série 115200──► PC Python
+ (GY-521)          · lecture 100 Hz                  · réception + contrôle CRC
+                   · calibration gyro                · rééchantillonnage 119 Hz
+                   · LCD 16×2 parallèle ◄── commande · trait 2D magic_wand
+                                            « G »    · image 32×32 → modèle TFLite
+                                                     · tracé en direct (matplotlib)
 ```
 
-PlatformIO 6.2.0 est installé. Le projet fixe `espressif32@7.0.1`, dont le
-framework présent est Arduino ESP32 2.0.17. L’option ML est installée dans `.venv`
-(scikit-learn 1.9.1, dépendances figées). Pour la recréer et lancer tous les tests :
+L'Uno ne fait que l'acquisition et l'affichage (2 Ko de RAM, aucun modèle à
+bord). Le servo de la version précédente a été retiré. L'ancienne architecture
+ESP32 reste disponible dans Git sous le tag `esp32-m13`.
+
+## État réel
+
+| Vérifié sans matériel | À valider physiquement (non fait) |
+|---|---|
+| Firmware Uno compilé (PlatformIO) : RAM 889/2048 o, Flash 10 180/32 256 o | Câblage, flashage, démarrage du LCD et du MPU6050 |
+| Tests natifs du cœur firmware (protocole, CRC, commandes, calibration, textes LCD) | Cadence réelle et pertes de trames sur la vraie liaison série |
+| Le décodeur Python accepte les trames produites par le code C++ réel | Sens des axes selon le montage du GY-521 sur la baguette |
+| Portage Python comparé au code officiel compilé : image identique bit à bit ; trait identique, à ±1 LSB près sur un point | Précision sur **vos** tracés et latence réelle geste → LCD |
+| Chaîne complète sur une carte **simulée** (mouvements synthétiques) | Utilité d'un réentraînement sur vos données |
+
+Sur les 1000 tracés publics de l'exemple, le modèle pré-entraîné reconnaît
+993 chiffres. Environ 80 % de ces tracés ont servi à l'entraîner : ce chiffre
+vérifie le pipeline, **ce n'est pas une précision attendue sur vos gestes**. Le
+modèle a été appris sur environ 1000 tracés d'une seule personne, avec un autre
+capteur. Prévoyez de collecter vos tracés et de réentraîner (voir plus bas).
+
+## Matériel et câblage
+
+Composants : Arduino Uno, module GY-521 (MPU6050), LCD 16×2 HD44780 (16
+broches, mode parallèle), potentiomètre de 10 kΩ pour le contraste (sinon voir
+la note), câble USB. **D0 et D1 restent libres** : c'est la liaison série avec
+le PC.
+
+### LCD 16×2 en mode 4 bits (bibliothèque LiquidCrystal)
+
+| Broche LCD | Nom | Arduino Uno |
+|---|---|---|
+| 1 | VSS | GND |
+| 2 | VDD | 5V |
+| 3 | V0 (contraste) | curseur du potentiomètre de 10 kΩ (extrémités sur 5V et GND) |
+| 4 | RS | **D12** |
+| 5 | RW | **GND** (écriture seule) |
+| 6 | E | **D11** |
+| 7–10 | D0–D3 | non connectées |
+| 11 | D4 | **D5** |
+| 12 | D5 | **D4** |
+| 13 | D6 | **D3** |
+| 14 | D7 | **D2** |
+| 15 | A (rétroéclairage +) | 5V, via 220 Ω si le module n'a pas de résistance |
+| 16 | K (rétroéclairage −) | GND |
+
+Sans potentiomètre : reliez V0 à GND par une résistance d'environ 1 à 2,2 kΩ
+(à ajuster ; V0 directement sur GND donne souvent des carrés noirs).
+
+### MPU6050 (GY-521) en I2C
+
+| GY-521 | Arduino Uno |
+|---|---|
+| VCC | 5V (le module a son propre régulateur 3,3 V) |
+| GND | GND |
+| SCL | **A5** |
+| SDA | **A4** |
+| AD0 | GND ou non connectée (adresse 0x68 ; le firmware essaie aussi 0x69) |
+| INT, XDA, XCL | non connectées (le firmware interroge l'indicateur DATA_RDY) |
+
+```
+                 Arduino Uno
+              ┌───────────────┐
+   USB ◄──────┤ D0/D1 (libres)│
+              │           D12 ├──── LCD 4  RS
+              │           D11 ├──── LCD 6  E
+              │            D5 ├──── LCD 11 D4
+              │            D4 ├──── LCD 12 D5
+              │            D3 ├──── LCD 13 D6
+              │            D2 ├──── LCD 14 D7
+              │            A4 ├──── GY-521 SDA
+              │            A5 ├──── GY-521 SCL
+              │            5V ├──┬─ LCD 2, LCD 15 (via R), pot., GY-521 VCC
+              │           GND ├──┴─ LCD 1, 5, 16, pot., GY-521 GND
+              └───────────────┘     pot. curseur ── LCD 3 (V0)
+```
+
+Le bus I2C fonctionne à 100 kHz. Gardez des fils courts vers le GY-521, qui
+bouge au bout de la baguette.
+
+### Montage sur la baguette et axes
+
+Comme dans l'exemple officiel, fixez le capteur **au bout de la baguette**, à
+plat, avec un axe imprimé sur le GY-521 (X ou Y) parallèle au manche. Le
+pipeline compense la rotation autour du manche grâce à la gravité. Seuls
+comptent l'axe parallèle au manche et son sens. Choisissez l'option `--axes`
+selon cet axe et le sens de sa flèche :
+
+| Flèche du GY-521 le long du manche | `--axes` |
+|---|---|
+| X vers la pointe (défaut) | `x,y,z` |
+| X vers la main | `-x,-y,z` |
+| Y vers la pointe | `y,-x,z` |
+| Y vers la main | `-y,x,z` |
+
+**Vérification** : lancez `live` et tracez un trait vertical de haut en bas. Le
+trait doit descendre dans la fenêtre matplotlib. S'il monte, prenez la ligne
+« sens opposé » du tableau. La correspondance des axes n'a pas encore été
+vérifiée physiquement.
+
+## Installation
+
+### Firmware Uno (PlatformIO)
 
 ```bash
-.venv/bin/python -m pip install --only-binary=:all: -r requirements-ml.txt
-.venv/bin/python -m pip check
+pio run -d firmware/uno
 ```
 
 ```bash
-pio run -d firmware
-pio run -d firmware -e dataset
-.venv/bin/python -m unittest discover -s tests -v
-.venv/bin/python scripts/check_stream.py --help
-.venv/bin/python -m gestureos.capture --help
-.venv/bin/python -m gestureos.preprocess --help
-.venv/bin/python -m gestureos.train --help
-.venv/bin/python -m gestureos.predict --help
-.venv/bin/python -m gestureos.select_thresholds --help
+pio run -d firmware/uno -t upload
 ```
 
-La collecte physique a commencé ; le banc long et les autres mesures restent
-à valider. Aucun flashage n’a été effectué pendant M6. Le LCD disponible
-possède 16 broches, sans adaptateur I2C.
+Au démarrage, le LCD affiche `CALIBRATION / NE PAS BOUGER` : posez la baguette
+pendant environ 2 s (décalages du gyroscope), puis `PRET - TRACEZ`. En cas de
+mouvement pendant la calibration, l'Uno recommence, avec au plus 5 essais.
 
-## Périmètre actuel
+### PC (Python 3.10 à 3.12, à cause de TensorFlow ; testé avec 3.12.15)
 
-`firmware/src/imu.*` lit le capteur et contrôle les erreurs ; `main.cpp` produit
-un flux CSV de banc. `firmware/include/config.h` centralise sa configuration.
-`scripts/check_stream.py` conserve ce flux sans écrasement et vérifie sa cadence.
-`firmware/src/dataset_main.cpp` fournit le protocole de collecte bornée,
-`src/gestureos/` valide les captures et conserve leur provenance. Le guide
-de collecte explique les deux profils de firmware, le CRC et les sorties.
-Les fixtures de `tests/` sont artificielles, utilisées uniquement pour tester
-le code. Les tests du lanceur emploient des estimateurs factices sans apprentissage.
-Elles ne constituent jamais des données ML ou des résultats de reconnaissance.
+```bash
+python3.12 -m venv .venv-wand
+```
 
-Le logger de gestes labellisés fonctionne sur les premières captures courtes. La
-calibration, le LCD, le ML, le déploiement TinyML et les modes seront ajoutés
-par jalons logiciels successifs, avec leurs contrôles physiques reportés.
-Les deux firmwares conservent gravité et biais : ils ne sont pas une calibration.
+(ou, avec `uv` : `uv venv --python 3.12 .venv-wand`, puis `uv pip install -r requirements.txt`
+avec `VIRTUAL_ENV=.venv-wand`)
 
-## Reprise
+```bash
+.venv-wand/bin/pip install -r requirements.txt
+```
 
-Dire `continue` dans ce dossier. Lire d'abord les quatre fichiers `.agent/`,
-puis `git status` et `git log --oneline -n 5`. Les checkpoints sont versionnés.
-`data/raw/`, les modèles et les expériences sont exclus de Git : prévoir leur
-copie de sauvegarde séparée dès qu'ils existent. Les rapports de test de banc
-seront dans `reports/hardware/` et conservés avec leurs logs réels.
+```bash
+.venv-wand/bin/python tools/fetch_upstream.py
+```
 
-Pas de réseau requis pour le futur fonctionnement embarqué. Aucun objectif
-de 15–20 gestes ou 90–95 % n'est présenté comme déjà atteint.
+`fetch_upstream.py` télécharge, depuis des commits figés et avec vérification du
+SHA-256, les tracés publics (pour les tests et la simulation) et le tableau C du
+modèle officiel, dont il extrait `models/magic_wand_digits.tflite`. Ce modèle est
+déjà versionné ; la commande le revérifie sans l'écraser.
+
+Remarque : TensorFlow 2.22 signale que `tf.lite.Interpreter` est déprécié au
+profit de LiteRT (`ai-edge-litert`). Le code utilise `tf.lite.Interpreter`
+comme demandé, et `ai_edge_litert` si TensorFlow est absent (même API).
+
+## Utilisation
+
+Le port série se nomme `/dev/ttyACM0` sous Linux et `COM3` (ou autre) sous Windows.
+
+### Reconnaissance en direct
+
+```bash
+.venv-wand/bin/python -m magicwand.live --port /dev/ttyACM0
+```
+
+Tracez un chiffre avec le poignet, assez vite et sans vous arrêter, puis
+**immobilisez la baguette** : c'est l'immobilité qui termine le trait. La
+fenêtre montre :
+- le trait (orange pendant le tracé) ;
+- l'image 32×32 donnée au modèle ;
+- les scores.
+
+Le LCD affiche `CHIFFRE : n`, ou `INCONNU` si le score est sous le seuil du
+notebook officiel (0,75). Ce seuil est un score softmax **non calibré** : ce
+n'est pas une probabilité, et il n'est pas réglé pour vous. Options utiles :
+`--axes`, `--threshold`, `--model`, `--no-plot`.
+
+Sans matériel, une carte **simulée** redessine des tracés publics :
+
+```bash
+.venv-wand/bin/python -m magicwand.live --simulate 3,7,1
+```
+
+Tout ce qui sort de `--simulate` est synthétique et n'est jamais une mesure.
+
+### Collecter vos tracés
+
+```bash
+.venv-wand/bin/python -m magicwand.collect --port /dev/ttyACM0 --subject moi --reps 10
+```
+
+Le script demande chaque chiffre dans un ordre mélangé, sur la console et sur
+le LCD (`TRACEZ UN 3`). Après chaque tracé : Entrée pour garder, `r` pour
+refaire, `q` pour quitter. Chaque séance va dans son propre dossier
+`data/collected/<sujet>/<séance>/`, jamais écrasé. Il contient :
+- les octets série bruts ;
+- `strokes.json`, au format d'entraînement de magic_wand ;
+- les tracés rejetés ;
+- les métadonnées.
+
+Faites **plusieurs séances** (des jours ou des moments différents) : le notebook
+garde des séances entières pour le test.
+
+### Réentraîner (Colab)
+
+Ouvrez `notebooks/retrain_magic_wand.ipynb` dans Google Colab, exécutez les
+cellules et envoyez un zip de `data/collected/` quand il est demandé. Le notebook :
+- reprend l'architecture et l'augmentation officielles ;
+- utilise la même rasterisation que le PC ;
+- teste sur vos séances non vues pendant l'entraînement ;
+- affiche la matrice de confusion ;
+- exporte un `.tflite` int8 avec le même format d'entrée et de sortie.
+
+Copiez ce fichier dans `models/`, puis passez-le avec `--model`.
+
+### Mesurer la précision et la latence
+
+```bash
+.venv-wand/bin/python -m magicwand.evaluate --port /dev/ttyACM0 --reps 5
+```
+
+Ce mode guidé produit la matrice de confusion (avec une colonne INCONNU) et la
+latence par étape :
+- fin du mouvement → détection (estimée, côté Uno) ;
+- détection → envoi (calcul PC) ;
+- envoi → accusé (liaison série + écriture LCD) ;
+- ping série de référence.
+
+Pour évaluer hors ligne des séances enregistrées (par exemple non utilisées à
+l'entraînement) :
+
+```bash
+.venv-wand/bin/python -m magicwand.evaluate --offline data/collected/moi/20261210_101500
+```
+
+Les rapports vont dans `reports/evaluations/<date>/` : `results.json`,
+`summary.md`, `confusion.png` et les octets série bruts.
+
+## Adaptation MPU6050 → modèle magic_wand
+
+| | Exemple officiel (Nano 33 BLE Sense, LSM9DS1) | Ce projet (Uno + MPU6050) |
+|---|---|---|
+| Cadence | 119 Hz | 100 Hz (diviseur 9), **rééchantillonnée à 119 Hz** sur le PC par interpolation linéaire, pour garder telles quelles les constantes exprimées en échantillons (fenêtre de 50, seuil 9,0, 320 échantillons au plus par trait) |
+| Gyroscope | ±2000 °/s, en °/s | ±2000 °/s, 16,4 LSB par °/s → °/s ; décalages mesurés au démarrage par l'Uno, puis estimation de dérive de magic_wand |
+| Accéléromètre | ±4 g, en g | ±4 g, 8192 LSB par g → g |
+| Filtre | BW d'environ 16 Hz (registre du LSM9DS1) | Filtre passe-bas (DLPF) du MPU6050 d'environ 20 Hz |
+| Axes | x le long du manche, trait à partir de y et z | `--axes` remet l'axe du manche sur x (voir le tableau) |
+| Horodatage | FIFO du capteur | `micros()` de l'Uno à la lecture du signal DATA_RDY ; trous détectés par le PC |
+
+## Protocole série
+
+Voir [docs/protocol.md](docs/protocol.md). En résumé : trames ASCII avec CRC-32
+(`D` mesures, `H` en-tête de calibration, `A` accusés, `S` états, `E` erreurs),
+et commandes `G,<id>,<texte>` (affichage LCD), `P,<id>` (ping) et `C`
+(recalibrer).
+
+## Structure
+
+```
+firmware/uno/            Firmware Arduino Uno (PlatformIO)
+  src/                   main.cpp (boucle, LCD), mpu6050.* (pilote I2C)
+  lib/wand_core/         Protocole, calibration, textes LCD (testés nativement)
+pc/magicwand/            Paquet Python
+  protocol.py link.py    Trames mw1, liaison série, unités, axes
+  stroke.py raster.py    Portage de magic_wand (trait, image 32×32)
+  model.py recognizer.py Modèle TFLite, chaîne complète
+  live.py plot.py        Reconnaissance en direct + matplotlib
+  collect.py             Collecte de vos tracés
+  evaluate.py            Matrice de confusion et latence
+  simulator.py           Carte simulée (données synthétiques)
+models/                  Modèle pré-entraîné officiel (+ provenance)
+notebooks/               Notebook Colab de réentraînement
+third_party/magic_wand/  Sources de référence officielles (pour les tests)
+tools/fetch_upstream.py  Téléchargements figés et vérifiés
+tests/                   Tests Python et natifs C++
+docs/protocol.md         Protocole série
+data/                    Données (non versionnées)
+```
+
+## Tests
+
+```bash
+.venv-wand/bin/python -m unittest discover -s tests -t .
+```
+
+Ils demandent `g++`. Les tests qui utilisent le modèle ou les tracés publics
+sont sautés si TensorFlow ou `data/external/` manquent (lancez d'abord
+`tools/fetch_upstream.py`).
+
+## Validations physiques à faire
+
+1. Câbler, flasher, puis vérifier que le LCD affiche `CALIBRATION` puis `PRET - TRACEZ`.
+2. `live --no-plot` : vérifier qu'aucune trame n'est perdue ni rejetée (bilan affiché en sortie).
+3. Valider le sens des axes avec un trait vertical, puis horizontal.
+4. Faire une première évaluation avec le modèle officiel (`evaluate`).
+5. Collecter plusieurs séances, réentraîner, puis réévaluer sur des séances non vues.
+
+## Licences et provenance
+
+Le code de ce dépôt réimplémente en Python des parties de l'exemple magic_wand
+(TensorFlow Authors, Apache-2.0). Les sources de référence et le modèle viennent
+de `tensorflow/tflite-micro-arduino-examples` (commit `7948b85e`, dépôt archivé)
+et les tracés publics de `petewarden/magic_wand_digit_data` (commit `8170591`).
+Voir `third_party/magic_wand/` et `models/README.md`.
