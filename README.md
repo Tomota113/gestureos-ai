@@ -97,8 +97,17 @@ entre V0 et GND. Sur ce même module, le rétroéclairage (BLA) est branché sur
               └───────────────┘     pot. curseur ── LCD 3 (V0)
 ```
 
-Le bus I2C fonctionne à 100 kHz. Gardez des fils courts vers le GY-521, qui
-bouge au bout de la baguette.
+Le GY-521 ne reste pas sur la platine : il est relié par 4 fils souples (VCC,
+GND, SCL, SDA) et fixé au bout de la baguette, tandis que l'Uno et le LCD restent
+posés. À 100 kHz, avec les résistances de rappel du module, 30 à 50 cm de fil
+conviennent. Torsadez les 4 fils ensemble et immobilisez les connexions (ruban
+adhésif) : un faux contact sur SDA ou SCL coupe le flux (l'Uno signale
+`E,imu_noack…` et réessaie toutes les 2 s).
+
+Le modèle lit des **rotations** (gyroscope), pas des déplacements : faire
+glisser le capteur sur la table ne trace presque rien. Tracez en pivotant le
+poignet, comme avec un pointeur laser dirigé vers un mur à 2 m, un chiffre
+d'environ 1 m de haut sur ce mur, en 1 à 2 s, puis gardez la baguette immobile.
 
 ### Montage sur la baguette et axes
 
