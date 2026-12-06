@@ -1,5 +1,5 @@
-CHECKPOINT ID: pivot-J1-firmware
+CHECKPOINT ID: pivot-J2-pc-link
 DATE: 2026-12-06
-DONE: ESP32 tree removed (tag esp32-m13). Uno firmware + protocol mw1 + native tests. Build OK, tests OK. No hardware.
-NEXT: J2 (see NEXT_ACTION.md).
+DONE: J1 firmware+protocol; J2 PC serial link, parser, simulator. 8 tests OK (unittest discover -s tests -t .). No hardware.
+NEXT: J3 magic_wand port + tflite.
 SAFE TO RESUME: YES.

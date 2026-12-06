@@ -1,19 +1,16 @@
 [build-system]
-requires = ["setuptools==80.9.0"]
+requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "gestureos"
-version = "0.1.0"
-description = "GestureOS AI acquisition tools"
-requires-python = ">=3.11"
-dependencies = ["pyserial==3.5"]
+name = "magicwand"
+version = "0.2.0"
+description = "Magic Wand IA: Arduino Uno IMU acquisition + PC digit recognition (TFLM magic_wand port)"
+requires-python = ">=3.10"
+dependencies = ["pyserial>=3.5", "numpy>=1.26", "matplotlib>=3.8"]
 
 [project.optional-dependencies]
-ml = ["scikit-learn==1.9.1", "joblib==1.6.0"]
-
-[project.scripts]
-gestureos-capture = "gestureos.capture:main"
+tf = ["tensorflow>=2.16"]
 
 [tool.setuptools.packages.find]
-where = ["src"]
+where = ["pc"]

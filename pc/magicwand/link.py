@@ -1,0 +1,183 @@
+"""Serial link to the Uno: frame reception thread, commands, unit conversion."""
+from dataclasses import dataclass
+import queue
+import threading
+import time
+
+from .protocol import Data, Header, ProtocolError, parse_line
+
+BAUDRATE = 115200
+
+
+@dataclass(frozen=True)
+class ImuSample:
+    """One sample in physical units, in the wand frame expected by magic_wand."""
+    t: float        # Seconds, Uno clock (unwrapped micros()).
+    accel: tuple    # g
+    gyro: tuple     # deg/s
+    saturated: bool
+
+
+class AxisMap:
+    """Maps MPU6050 axes to the magic_wand frame, e.g. "x,-y,z".
+
+    magic_wand (LSM9DS1 on the Nano 33 BLE Sense) draws with the rotations
+    about y and z; x runs along the wand shaft. The right mapping depends on
+    how the GY-521 is fixed on the wand and must be checked physically.
+    """
+
+    def __init__(self, spec="x,y,z"):
+        parts = [p.strip() for p in spec.split(",")]
+        if len(parts) != 3:
+            raise ValueError("Axis map needs three comma-separated axes")
+        self.indices, self.signs = [], []
+        for part in parts:
+            sign = -1.0 if part.startswith("-") else 1.0
+            name = part.lstrip("+-")
+            if name not in ("x", "y", "z"):
+                raise ValueError(f"Invalid axis {part!r}")
+            self.indices.append("xyz".index(name))
+            self.signs.append(sign)
+        if sorted(self.indices) != [0, 1, 2]:
+            raise ValueError("Each sensor axis must be used exactly once")
+        self.spec = ",".join(parts)
+
+    def apply(self, vector):
+        return tuple(s * vector[i] for i, s in zip(self.indices, self.signs))
+
+
+class SampleConverter:
+    """Converts D frames to ImuSample using the last H header."""
+
+    def __init__(self, header, axis_map=None):
+        self.header = header
+        self.axis_map = axis_map or AxisMap()
+        self.lost_frames = 0
+        self._last_seq = None
+        self._last_raw_us = None
+        self._wraps = 0
+
+    def convert(self, frame):
+        if self._last_seq is not None:
+            self.lost_frames += (frame.seq - self._last_seq - 1) % 65536
+        self._last_seq = frame.seq
+        if self._last_raw_us is not None and frame.t_us < self._last_raw_us:
+            self._wraps += 1
+        self._last_raw_us = frame.t_us
+        t = (frame.t_us + self._wraps * 2**32) / 1e6
+        accel = tuple(v / self.header.accel_lsb_per_g for v in frame.accel)
+        gyro = tuple(v / self.header.gyro_lsb_per_dps for v in frame.gyro)
+        return ImuSample(t, self.axis_map.apply(accel), self.axis_map.apply(gyro),
+                         frame.saturation != 0)
+
+
+class SerialLink:
+    """Reads frames in a background thread; `transport` replaces pyserial in tests.
+
+    Each received item is (frame, host_time) with host_time = perf_counter().
+    Lines that fail parsing are counted in `bad_lines`, never silently used.
+    Raw received bytes can be teed to `raw_log` (a binary file) for provenance.
+    """
+
+    def __init__(self, port=None, *, transport=None, raw_log=None):
+        if transport is None:
+            import serial  # pyserial; imported here so tests run without it.
+            transport = serial.Serial(port, BAUDRATE, timeout=0.2)
+        self.transport = transport
+        self.raw_log = raw_log
+        self.frames = queue.Queue()
+        self.bad_lines = 0
+        self.last_error = None
+        self._write_lock = threading.Lock()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def start(self):
+        self._thread.start()
+        return self
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                raw = self.transport.readline()
+            except Exception as exc:  # Unplugged cable, closed port.
+                self.last_error = exc
+                self.frames.put((None, time.perf_counter()))
+                return
+            if not raw:
+                continue
+            now = time.perf_counter()
+            if self.raw_log:
+                self.raw_log.write(raw)
+            try:
+                self.frames.put((parse_line(raw), now))
+            except ProtocolError as exc:
+                self.bad_lines += 1
+                self.last_error = exc
+
+    def send(self, command):
+        with self._write_lock:
+            self.transport.write(command)
+            self.transport.flush()
+        return time.perf_counter()
+
+    def get(self, timeout=None):
+        """Returns (frame, host_time); frame is None if the link died."""
+        return self.frames.get(timeout=timeout)
+
+    def wait_header(self, timeout=15.0):
+        """Waits for the H header sent after calibration (boot can take ~3 s)."""
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError("No H header received from the Uno")
+            try:
+                frame, _ = self.get(timeout=remaining)
+            except queue.Empty:
+                continue
+            if frame is None:
+                raise ConnectionError(f"Serial link closed: {self.last_error}")
+            if isinstance(frame, Header):
+                return frame
+
+    def close(self):
+        self._stop.set()
+        self._thread.join(timeout=1.0)
+        try:
+            self.transport.close()
+        finally:
+            if self.raw_log:
+                self.raw_log.flush()
+
+
+class SampleStream:
+    """Iterates (ImuSample, host_time) over D frames; a new H restarts conversion.
+
+    Non-D frames go to on_frame(frame, host_time). `lost_frames` accumulates
+    sequence gaps (lines lost or rejected between the Uno and the PC).
+    """
+
+    def __init__(self, link, header, axis_map=None, on_frame=None):
+        self.link = link
+        self.converter = SampleConverter(header, axis_map)
+        self.on_frame = on_frame
+        self.lost_before = 0
+
+    @property
+    def lost_frames(self):
+        return self.lost_before + self.converter.lost_frames
+
+    def __iter__(self):
+        while True:
+            frame, host_time = self.link.get()
+            if frame is None:
+                raise ConnectionError(f"Serial link closed: {self.link.last_error}")
+            if isinstance(frame, Data):
+                yield self.converter.convert(frame), host_time
+                continue
+            if isinstance(frame, Header):
+                self.lost_before += self.converter.lost_frames
+                self.converter = SampleConverter(frame, self.converter.axis_map)
+            if self.on_frame:
+                self.on_frame(frame, host_time)
