@@ -20,7 +20,7 @@ Une ligne dont le CRC est faux est rejetée par le PC.
 | `H` | `H,mw1,<rate_hz>,<acc_lsb_g>,<gyro_lsb_dps_x10>,<gox>,<goy>,<goz>,<calib>` | En-tête de flux, envoyé après chaque calibration. `calib` = `ok` ou `fail` |
 | `D` | `D,<seq>,<t_us>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>,<sat>` | Un échantillon IMU |
 | `A` | `A,<id>,<t_us>` | Accusé d'une commande `G` (après l'écriture LCD) ou `P` |
-| `E` | `E,<code>` | Erreur : `imu_noack_sda<0|1>scl<0|1>` (rien ne répond en 0x68/0x69 ; 1 = résistance de tirage externe détectée sur la ligne, donc module relié et alimenté sur cette ligne), `imu_id_<xx>` (WHO_AM_I inattendu, en hexadécimal), `imu_config` (écriture/relecture de registre en échec), `i2c`, `bad_cmd`, `cmd_too_long` |
+| `E` | `E,<code>` | Erreur : `imu_noack_sda<0|1|l>scl<0|1|l>` (rien ne répond en 0x68/0x69 ; état de chaque ligne : `1` = résistance de tirage externe détectée, donc module relié et alimenté sur cette ligne ; `0` = ligne flottante, fil non relié ; `l` = ligne maintenue à 0 V malgré le tirage interne : capteur bloqué ou court-circuit à GND), `imu_id_<xx>` (WHO_AM_I inattendu, en hexadécimal), `imu_config` (écriture/relecture de registre en échec), `i2c`, `bad_cmd`, `cmd_too_long` |
 
 ### Champs de `H`
 
@@ -87,3 +87,15 @@ Uno: A,1,9134001*…              (LCD : MAGIC WAND IA / CHIFFRE : 3)
 Si le MPU6050 n'est pas initialisé : `E,imu_noack_sda…scl…`, `E,imu_id_<xx>` ou `E,imu_config` (LCD : `ERREUR CAPTEUR / VERIF.
 CABLAGE`), avec une nouvelle tentative toutes les 2 s. Après 10 erreurs I2C
 consécutives : `E,i2c`, puis nouvelle détection du capteur.
+
+Au démarrage du capteur (et à chaque nouvel essai), l'Uno libère d'abord le
+bus I2C : si SDA est maintenue basse, il envoie jusqu'à 18 impulsions sur SCL
+puis une condition STOP. Le MPU6050 n'est pas redémarré avec l'Uno ; un
+redémarrage pendant une lecture le laissait bloqué environ 10 s (constaté).
+
+Ouverture du port côté PC : elle redémarre l'Uno, mais des octets émis avant
+le redémarrage peuvent encore arriver (constaté sur le matériel, y compris un
+ancien `H`). Le PC ignore donc tout ce qui précède le premier `S,boot` ; les
+lignes invalides de cette phase sont comptées à part (`stale_lines`). Pendant
+l'attente de `H`, les trames `S` et `E` sont affichées et relancent le délai
+d'attente : un capteur absent est réessayé tant que l'Uno le signale.

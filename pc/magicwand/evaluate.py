@@ -26,7 +26,8 @@ import numpy as np
 from .collect import make_plan, utc_now
 from .datasets import ROOT, load_strokes
 from .link import AxisMap, SampleStream
-from .live import UNKNOWN_TEXT, LiveSession, add_common_arguments, describe_header, open_link
+from .live import (UNKNOWN_TEXT, LiveSession, add_common_arguments, describe_header, open_link,
+                   report_device_frame)
 from .model import DEFAULT_MODEL, NOTEBOOK_SCORE_THRESHOLD, DigitModel
 from .protocol import Ack, command_ping, command_show
 from .raster import rasterize_stroke
@@ -252,7 +253,7 @@ def main(argv=None):
         with open(out / "serial.raw", "xb") as raw_log:
             link = open_link(args, raw_log=raw_log)
             try:
-                header = link.wait_header()
+                header = link.wait_header(on_status=report_device_frame)
                 print(describe_header(header))
                 stream = SampleStream(link, header, AxisMap(args.axes))
                 rtts = ping_baseline(link, stream)

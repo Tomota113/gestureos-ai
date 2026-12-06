@@ -5,6 +5,7 @@
 """
 import argparse
 import itertools
+import re
 import time
 
 from .link import AxisMap, SampleStream, SerialLink
@@ -41,6 +42,47 @@ def open_link(args, raw_log=None):
     if not args.port:
         raise SystemExit("--port is required (or --simulate)")
     return SerialLink(args.port, raw_log=raw_log).start()
+
+
+_LINES = {"sda": "SDA (A4)", "scl": "SCL (A5)"}
+
+
+def describe_device_frame(frame):
+    """French console explanation of an S or E frame sent while waiting for H."""
+    if isinstance(frame, Status):
+        return {"boot": "Uno redémarré.",
+                "calibrating": "Calibration du gyroscope : ne bougez pas la baguette.",
+                "calib_retry": "Mouvement pendant la calibration : posez la baguette, reprise.",
+                }.get(frame.state, f"Uno : état {frame.state}")
+    code = frame.code
+    match = re.fullmatch(r"imu_noack_sda([01l])scl([01l])", code)
+    if match:
+        states = dict(zip(("sda", "scl"), match.groups()))
+        held = [_LINES[n] for n, v in states.items() if v == "l"]
+        floating = [_LINES[n] for n, v in states.items() if v == "0"]
+        causes = []
+        if held:
+            causes.append(f"{' et '.join(held)} maintenue à 0 V : capteur bloqué après un "
+                          "redémarrage, court-circuit à GND ou SDA/SCL inversés")
+        if floating:
+            causes.append(f"{' et '.join(floating)} sans résistance de rappel : fil débranché "
+                          "ou mauvais contact entre l'Uno et le GY-521")
+        if not causes:
+            causes.append("lignes I2C tirées au 5 V : vérifiez VCC/GND du GY-521 et que AD0 "
+                          "est libre")
+        return (f"ERREUR capteur : le MPU6050 ne répond pas ({' ; '.join(causes)}). "
+                "Nouvel essai toutes les 2 s.")
+    match = re.fullmatch(r"imu_id_([0-9a-f]{2})", code)
+    if match:
+        return (f"ERREUR capteur : WHO_AM_I = 0x{match.group(1)} au lieu de 0x68 "
+                "(ce n'est pas un MPU6050).")
+    return {"imu_config": "ERREUR capteur : configuration refusée (contact I2C instable ?).",
+            "i2c": "ERREUR I2C répétée en cours de flux (contact instable ?), redétection.",
+            }.get(code, f"ERREUR Uno : {code}")
+
+
+def report_device_frame(frame):
+    print(describe_device_frame(frame), flush=True)
 
 
 def describe_header(header):
@@ -116,7 +158,7 @@ def main(argv=None):
     link = open_link(args)
     stream = None
     try:
-        header = link.wait_header()
+        header = link.wait_header(on_status=report_device_frame)
         print(describe_header(header))
         session = LiveSession(link, model, plot)
         stream = SampleStream(link, header, AxisMap(args.axes), on_frame=session.on_frame)

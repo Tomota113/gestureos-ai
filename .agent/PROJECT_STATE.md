@@ -26,3 +26,5 @@ J6: evaluate.py — live guided trials (prompt on LCD, confusion matrix incl. IN
 J7: README (architecture, real status table, wiring tables + ASCII diagram, axis mounting table, install, usage, MPU6050->model adaptation table, structure, physical validation checklist, provenance), requirements.txt (pinned, resolves in .venv-wand), editable install checked, AGENT_STATE/ANTIGRAVITY_HANDOFF/decisions updated.
 
 J8 (2026-12-06, user-approved flash): real Uno run. IMU detected, calibration OK, 100.2 Hz, 0 seq gaps, ping 3.5 ms, LCD ack 10 ms, accel norm at rest 1.17 g. Fixes: detailed IMU errors + pull-up probe, calibration settle samples, LCD row cache, reset_input_buffer. Raw captures kept in reports/hardware/uno-first-boot-20261206_*.serial. Flash writes intermittently miss one byte (verify catches it).
+
+J8b (2026-12-06): I2C bus recovery at sensor init (MPU6050 stuck holding SDA after a Uno reset mid-read, ~10 s outage seen), wait_header skips pre-boot frames and reports S/E, CRC-checked frame recovery after reset noise. 11 of 12 real openings: H in 4.25 s with no E; the remaining one fixed on the PC side. 29 tests OK.

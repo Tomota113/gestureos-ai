@@ -100,6 +100,22 @@ def parse_line(raw):
     return DeviceError(values[0])
 
 
+def recover_frame(raw):
+    """Finds a valid frame at the end of a rejected line, or returns None.
+
+    Seen on the real board: noise received during a reset arrives without a
+    newline and sticks in front of the next frame (e.g. before S,boot). The
+    CRC must still match, so the prefix is dropped, never misread.
+    """
+    for start in range(1, len(raw) - 1):
+        if raw[start:start + 1] in (b"S", b"H", b"D", b"A", b"E") and raw[start + 1] == ord(","):
+            try:
+                return parse_line(raw[start:])
+            except ProtocolError:
+                continue
+    return None
+
+
 def _check_id(command_id):
     if type(command_id) is not int or not 0 <= command_id <= 65535:
         raise ValueError("Command id must be an int in 0..65535")

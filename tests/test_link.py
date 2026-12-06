@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
@@ -112,6 +113,59 @@ class SimulatedLinkTest(unittest.TestCase):
             self.assertEqual(stream.lost_frames, 0)
         finally:
             link.close()
+
+
+class ScriptedTransport:
+    """Replays fixed lines, then stays silent like a serial timeout."""
+
+    def __init__(self, lines):
+        self.lines = list(lines)
+
+    def readline(self):
+        if self.lines:
+            return self.lines.pop(0)
+        time.sleep(0.005)
+        return b""
+
+    def close(self):
+        pass
+
+
+class WaitHeaderTest(unittest.TestCase):
+    def test_skips_pre_reset_lines_and_reports_status(self):
+        # As captured on the real Uno: tail of the previous run, then the reset.
+        stale = [b"mu_noack_sda0scl1*d29d502c\n", seal("H,mw1,100,8192,164,1,2,3,ok"),
+                 b"D,45,19230632,1\n"]
+        boot = [b"\xb2q,\xa4\xe1!" + seal("S,boot"),  # Reset noise glued to S,boot.
+                seal("E,imu_noack_sda0scl1"), seal("S,calibrating"),
+                seal("H,mw1,100,8192,164,-63,-151,-8,ok")]
+        link = SerialLink(transport=ScriptedTransport(stale + boot)).start()
+        reported = []
+        try:
+            header = link.wait_header(timeout=2, on_status=reported.append)
+        finally:
+            link.close()
+        self.assertEqual(header.gyro_offset, (-63, -151, -8))
+        self.assertEqual(reported, [Status("boot"), DeviceError("imu_noack_sda0scl1"),
+                                    Status("calibrating")])
+        self.assertEqual((link.stale_lines, link.bad_lines), (3, 0))
+
+    def test_timeout_without_boot(self):
+        link = SerialLink(transport=ScriptedTransport([seal("H,mw1,100,8192,164,0,0,0,ok")])).start()
+        try:
+            with self.assertRaisesRegex(TimeoutError, "S,boot"):
+                link.wait_header(timeout=0.2)
+        finally:
+            link.close()
+
+    def test_device_messages(self):
+        from magicwand.live import describe_device_frame
+        self.assertIn("SDA (A4)", describe_device_frame(DeviceError("imu_noack_sda0scl1")))
+        self.assertNotIn("SCL", describe_device_frame(DeviceError("imu_noack_sda0scl1")))
+        self.assertIn("SDA (A4) maintenue", describe_device_frame(DeviceError("imu_noack_sdalscl1")))
+        self.assertIn("VCC/GND", describe_device_frame(DeviceError("imu_noack_sda1scl1")))
+        self.assertIn("0x70", describe_device_frame(DeviceError("imu_id_70")))
+        self.assertIn("bad_cmd", describe_device_frame(DeviceError("bad_cmd")))
 
 
 if __name__ == "__main__":

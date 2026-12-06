@@ -22,7 +22,7 @@ import time
 from . import __version__
 from .datasets import ROOT, points_to_json
 from .link import AxisMap, SampleStream
-from .live import add_common_arguments, describe_header, open_link
+from .live import add_common_arguments, describe_header, open_link, report_device_frame
 from .protocol import command_show
 from .recognizer import Recognizer
 
@@ -175,7 +175,7 @@ def main(argv=None):
     with (session_dir / "serial.raw").open("xb") as raw_log:
         link = open_link(args, raw_log=raw_log)
         try:
-            header = link.wait_header()
+            header = link.wait_header(on_status=report_device_frame)
             print(describe_header(header))
             metadata = {
                 "schema_version": 1, "tool": f"magicwand.collect {__version__}",

@@ -4,7 +4,8 @@ import queue
 import threading
 import time
 
-from .protocol import Data, Header, ProtocolError, parse_line
+from .protocol import (Data, DeviceError, Header, ProtocolError, Status, parse_line,
+                       recover_frame)
 
 BAUDRATE = 115200
 
@@ -75,7 +76,11 @@ class SerialLink:
     """Reads frames in a background thread; `transport` replaces pyserial in tests.
 
     Each received item is (frame, host_time) with host_time = perf_counter().
-    Lines that fail parsing are counted in `bad_lines`, never silently used.
+    Lines that fail parsing are counted in `bad_lines`, never silently used;
+    a valid frame (CRC checked) at the end of such a line is still delivered.
+    Opening the port resets the Uno, but bytes it sent before the reset can
+    still arrive: lines rejected before the first S,boot are counted in
+    `stale_lines` instead, and wait_header ignores every frame before it.
     Raw received bytes can be teed to `raw_log` (a binary file) for provenance.
     """
 
@@ -88,6 +93,8 @@ class SerialLink:
         self.raw_log = raw_log
         self.frames = queue.Queue()
         self.bad_lines = 0
+        self.stale_lines = 0
+        self.booted = False
         self.last_error = None
         self._write_lock = threading.Lock()
         self._stop = threading.Event()
@@ -111,10 +118,17 @@ class SerialLink:
             if self.raw_log:
                 self.raw_log.write(raw)
             try:
-                self.frames.put((parse_line(raw), now))
+                frame = parse_line(raw)
             except ProtocolError as exc:
-                self.bad_lines += 1
+                self.bad_lines += 1  # Counted even when a frame is recovered below.
                 self.last_error = exc
+                frame = recover_frame(raw)
+                if frame is None:
+                    continue
+            if not self.booted and frame == Status("boot"):
+                self.booted = True
+                self.stale_lines, self.bad_lines = self.bad_lines, 0
+            self.frames.put((frame, now))
 
     def send(self, command):
         with self._write_lock:
@@ -126,21 +140,37 @@ class SerialLink:
         """Returns (frame, host_time); frame is None if the link died."""
         return self.frames.get(timeout=timeout)
 
-    def wait_header(self, timeout=15.0):
-        """Waits for the H header sent after calibration (boot can take ~3 s)."""
+    def wait_header(self, timeout=15.0, on_status=None):
+        """Waits for the first H header after the boot (S,boot) of the Uno.
+
+        Frames before S,boot are leftovers from before the reset and are
+        skipped. After it, S and E frames go to on_status(frame) and restart
+        the timeout: the Uno keeps retrying a missing sensor every 2 s, so the
+        wait lasts as long as it reports, e.g. while a wire is being fixed.
+        """
+        booted = False
         deadline = time.monotonic() + timeout
         while True:
             remaining = deadline - time.monotonic()
             if remaining <= 0:
-                raise TimeoutError("No H header received from the Uno")
+                raise TimeoutError("No H header received from the Uno" if booted else
+                                   "The Uno did not report its boot (S,boot) after the port opened")
             try:
                 frame, _ = self.get(timeout=remaining)
             except queue.Empty:
                 continue
             if frame is None:
                 raise ConnectionError(f"Serial link closed: {self.last_error}")
+            if frame == Status("boot"):
+                booted = True
+            if not booted:
+                continue
             if isinstance(frame, Header):
                 return frame
+            if isinstance(frame, (Status, DeviceError)):
+                deadline = time.monotonic() + timeout
+                if on_status:
+                    on_status(frame)
 
     def close(self):
         self._stop.set()

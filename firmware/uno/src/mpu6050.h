@@ -26,15 +26,16 @@ class Mpu6050 {
   uint8_t address() const { return address_; }
   // Last WHO_AM_I value read (0 if no device acknowledged).
   uint8_t identity() const { return identity_; }
-  // After NoAck: whether SDA (A4) / SCL (A5) showed an external pull-up.
-  bool sdaPullup() const { return sdaPullup_; }
-  bool sclPullup() const { return sclPullup_; }
+  // After NoAck, state of SDA (A4) / SCL (A5): 'l' held low, '1' external
+  // pull-up (module connected on that line), '0' floating (not connected).
+  char sdaState() const { return sdaState_; }
+  char sclState() const { return sclState_; }
 
  private:
   uint8_t address_ = 0;
   uint8_t identity_ = 0;
-  bool sdaPullup_ = false;
-  bool sclPullup_ = false;
+  char sdaState_ = '0';
+  char sclState_ = '0';
   bool readBytes(uint8_t reg, uint8_t* data, uint8_t size);
   bool writeChecked(uint8_t reg, uint8_t value);
 };

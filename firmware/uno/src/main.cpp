@@ -94,9 +94,8 @@ void initSensor() {
   const InitResult init = imu.begin();
   if (init != InitResult::Ok) {
     char reason[21];
-    if (init == InitResult::NoAck) {  // Nothing at 0x68/0x69; pull-ups seen per line.
-      snprintf(reason, sizeof(reason), "imu_noack_sda%dscl%d", imu.sdaPullup() ? 1 : 0,
-               imu.sclPullup() ? 1 : 0);
+    if (init == InitResult::NoAck) {  // Nothing at 0x68/0x69; state of each line.
+      snprintf(reason, sizeof(reason), "imu_noack_sda%cscl%c", imu.sdaState(), imu.sclState());
     } else if (init == InitResult::BadIdentity) {
       snprintf(reason, sizeof(reason), "imu_id_%02x", imu.identity());  // Unexpected WHO_AM_I.
     } else {
