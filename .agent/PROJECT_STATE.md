@@ -2,7 +2,7 @@ PROJECT: Magic Wand IA (ex GestureOS AI)
 DATE: 2026-12-06
 ARCHITECTURE: Arduino Uno (MPU6050 GY-521 I2C A4/A5 + LCD 16x2 parallel 4-bit RS12 E11 D4-5 D5-4 D6-3 D7-2) streams IMU at 100 Hz over 115200 baud; PC Python runs the TFLM magic_wand pipeline (stroke -> 32x32 raster -> pretrained 10-digit model) and sends the result to the LCD. NO servo (user decision 2026-12-06). ESP32 architecture archived at tag esp32-m13.
 BRANCH: pivot-uno-pc
-STATUS: J1-J5 done. J6, J7 pending.
+STATUS: J1-J6 done. J7 pending.
 
 J1: firmware/uno builds (pio, RAM 899/2048 B, Flash 10190/32256 B); native core tests OK (protocol mw1, CRC, commands, calibration, LCD text). docs/protocol.md. No flash, no hardware run.
 
@@ -20,3 +20,5 @@ J3: pc/magicwand stroke.py (StrokeTracker = port of magic_wand.ino front end, Re
 J4: recognizer.py (resample+tracker+raster+model, detection timestamps), live.py (CLI --port/--simulate, --axes, --threshold, G commands, ack latency print), plot.py (matplotlib stroke/raster/scores), datasets.py (petewarden JSON format), simulator.digit_motion (SYNTHETIC inverse of the projection + synthetic roll and wrist accelerations). Simulation (not measurements): isolated strokes 99/100 detected, 95 recognized; continuous sessions ~13% spurious extra detections (reference drift freeze), documented limit. 18 tests OK.
 
 J5: collect.py (guided prompts on console+LCD, keep/retry/quit, exclusive session dir data/collected/<subject>/<session>/ with session.json, serial.raw, strokes.json [magic_wand format + source], rejected.json; simulation goes to work/collected-simulation with source=simulation). LCD result top line now "MAGIC WAND IA", PC sends "CHIFFRE : n" / "INCONNU" / "TRACEZ UN n" (firmware rebuilt RAM 889 B, Flash 10180 B). notebooks/retrain_magic_wand.ipynb: official CNN + augmentation, raster identical to PC (tested), test = whole user sessions (warns when not independent), skips simulation files, int8 export with checked contract; smoke run locally (1 epoch, copies of public strokes as fake user data, code-path check only, metrics meaningless). 23 tests OK.
+
+J6: evaluate.py — live guided trials (prompt on LCD, confusion matrix incl. INCONNU column, latency stages: motion end->detection [Uno clock, estimate], detection->send [PC], send->ack [serial+LCD], serial ping baseline) and --offline on strokes.json; reports in reports/evaluations/<time>/ (simulation: work/evaluations-simulation/) with results.json, summary.md, confusion.png, serial.raw; never overwrites. CLI run in simulation + offline on public digits (993/1000, pipeline check only). 26 tests OK.
