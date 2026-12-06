@@ -3,6 +3,7 @@
 Everything produced here is synthetic. It is never a hardware measurement and
 must never be reported as one.
 """
+import math
 import re
 import threading
 import time
@@ -18,6 +19,55 @@ _PING = re.compile(r"P,(0|[1-9][0-9]{0,4})\Z")
 
 def _clamp(value, low, high):
     return max(low, min(high, value))
+
+
+def digit_motion(points, *, rest_before=1.5, rest_after=1.5, gravity=(0.0, 0.0, 1.0),
+                 roll_dps=60.0, radius_m=0.25):
+    """SYNTHETIC wand motion that redraws a 2D stroke (int8 points, 119 Hz / 2).
+
+    Inverts the magic_wand projection for gravity read as +1 g on z: the stroke
+    x maps to -45 deg about z and y to +45 deg about y. Points are spaced
+    2/119 s apart, the timing of the reference stroke buffer. Returns
+    (accel_g, gyro_dps) tuples at 100 Hz.
+
+    A constant roll about the shaft (x, `roll_dps`) is added while drawing: the
+    reference motion detector sums all three axes and a real wrist rolls, but
+    the stroke projection ignores x, so the 2D stroke is unchanged. The
+    centripetal (x) and tangential (y, z) accelerations of a sensor `radius_m`
+    from the wrist are added too: without accelerometer motion the reference
+    would keep re-estimating the gyroscope drift during the stroke.
+    """
+    if len(points) < 2:
+        raise ValueError("A stroke needs at least two points")
+    step = 2 / 119.0
+    angles = [(45.0 * y / 128.0, -45.0 * x / 128.0) for x, y in points]
+    duration = (len(points) - 1) * step
+    period = 1 / RATE_HZ
+
+    def angle_at(t):
+        position = min(t / step, len(points) - 1.000001)
+        i = int(position)
+        f = position - i
+        return tuple(a + f * (b - a) for a, b in zip(angles[i], angles[i + 1]))
+
+    motion = [(gravity, (0.0, 0.0, 0.0))] * int(rest_before * RATE_HZ)
+    previous = angle_at(0.0)
+    previous_gyro = (0.0, 0.0, 0.0)
+    for k in range(1, int(duration / period) + 1):
+        current = angle_at(k * period)
+        gyro = (roll_dps, (current[0] - previous[0]) / period,
+                (current[1] - previous[1]) / period)
+        omega_squared = math.radians(gyro[1]) ** 2 + math.radians(gyro[2]) ** 2
+        alpha_y = math.radians(gyro[1] - previous_gyro[1]) / period
+        alpha_z = math.radians(gyro[2] - previous_gyro[2]) / period
+        accel = (gravity[0] - radius_m * omega_squared / 9.81,
+                 gravity[1] + radius_m * alpha_z / 9.81,
+                 gravity[2] - radius_m * alpha_y / 9.81)
+        motion.append((accel, gyro))
+        previous_gyro = gyro
+        previous = current
+    motion += [(gravity, (0.0, 0.0, 0.0))] * int(rest_after * RATE_HZ)
+    return motion
 
 
 class FakeUno:

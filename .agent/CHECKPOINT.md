@@ -1,5 +1,5 @@
-CHECKPOINT ID: pivot-J3-magic-wand-port
+CHECKPOINT ID: pivot-J4-live
 DATE: 2026-12-06
-DONE: J1 firmware; J2 link; J3 magic_wand port validated vs compiled reference, model extracted. 15 tests OK. No hardware.
-NEXT: J4 live app + matplotlib + simulated digit motion.
+DONE: J1 firmware; J2 link; J3 port; J4 live app + plot + simulated chain. 18 tests OK. No hardware.
+NEXT: J5 collect script + Colab notebook.
 SAFE TO RESUME: YES.

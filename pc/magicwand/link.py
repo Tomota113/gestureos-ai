@@ -168,16 +168,33 @@ class SampleStream:
     def lost_frames(self):
         return self.lost_before + self.converter.lost_frames
 
+    def _handle(self, frame, host_time):
+        if frame is None:
+            raise ConnectionError(f"Serial link closed: {self.link.last_error}")
+        if isinstance(frame, Data):
+            return self.converter.convert(frame), host_time
+        if isinstance(frame, Header):
+            self.lost_before += self.converter.lost_frames
+            self.converter = SampleConverter(frame, self.converter.axis_map)
+        if self.on_frame:
+            self.on_frame(frame, host_time)
+        return None
+
     def __iter__(self):
         while True:
-            frame, host_time = self.link.get()
-            if frame is None:
-                raise ConnectionError(f"Serial link closed: {self.link.last_error}")
-            if isinstance(frame, Data):
-                yield self.converter.convert(frame), host_time
-                continue
-            if isinstance(frame, Header):
-                self.lost_before += self.converter.lost_frames
-                self.converter = SampleConverter(frame, self.converter.axis_map)
-            if self.on_frame:
-                self.on_frame(frame, host_time)
+            item = self._handle(*self.link.get())
+            if item:
+                yield item
+
+    def drain(self, timeout):
+        """Returns the samples available now, waiting up to `timeout` s for the first."""
+        items = []
+        try:
+            entry = self.link.get(timeout=timeout)
+            while True:
+                item = self._handle(*entry)
+                if item:
+                    items.append(item)
+                entry = self.link.frames.get_nowait()
+        except queue.Empty:
+            return items

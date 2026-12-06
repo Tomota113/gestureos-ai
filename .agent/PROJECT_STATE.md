@@ -2,7 +2,7 @@ PROJECT: Magic Wand IA (ex GestureOS AI)
 DATE: 2026-12-06
 ARCHITECTURE: Arduino Uno (MPU6050 GY-521 I2C A4/A5 + LCD 16x2 parallel 4-bit RS12 E11 D4-5 D5-4 D6-3 D7-2) streams IMU at 100 Hz over 115200 baud; PC Python runs the TFLM magic_wand pipeline (stroke -> 32x32 raster -> pretrained 10-digit model) and sends the result to the LCD. NO servo (user decision 2026-12-06). ESP32 architecture archived at tag esp32-m13.
 BRANCH: pivot-uno-pc
-STATUS: J1-J3 done. J4..J7 pending.
+STATUS: J1-J4 done. J5..J7 pending.
 
 J1: firmware/uno builds (pio, RAM 899/2048 B, Flash 10190/32256 B); native core tests OK (protocol mw1, CRC, commands, calibration, LCD text). docs/protocol.md. No flash, no hardware run.
 
@@ -16,3 +16,5 @@ HARDWARE: nothing wired/flashed; all physical validation pending (user wires lat
 J2: pc/magicwand protocol.py (strict mw1 parser, CRC, commands), link.py (SerialLink thread, SampleConverter units/axis map/micros wrap/lost frames), simulator.py (FakeUno, SIMULATION only). Python parser accepts frames produced by the real C++ encoder. 8 tests OK.
 
 J3: pc/magicwand stroke.py (StrokeTracker = port of magic_wand.ino front end, Resampler 100->119 Hz), raster.py (port of rasterize_stroke.cpp), model.py (tf.lite.Interpreter, contract checks, notebook threshold 0.75 = uncalibrated softmax). third_party/magic_wand = vendored reference sources (sha256 listed). Tests compile the reference natively: raster bit-exact (random + public strokes); stroke detection same trigger samples, points within 1 LSB on synthetic sessions. models/magic_wand_digits.tflite extracted (sha256 c123604f..., 30880 B). Public digits pipeline sanity 993/1000 top-1 — ~80% were training data, NOT an accuracy claim. 15 tests OK.
+
+J4: recognizer.py (resample+tracker+raster+model, detection timestamps), live.py (CLI --port/--simulate, --axes, --threshold, G commands, ack latency print), plot.py (matplotlib stroke/raster/scores), datasets.py (petewarden JSON format), simulator.digit_motion (SYNTHETIC inverse of the projection + synthetic roll and wrist accelerations). Simulation (not measurements): isolated strokes 99/100 detected, 95 recognized; continuous sessions ~13% spurious extra detections (reference drift freeze), documented limit. 18 tests OK.
