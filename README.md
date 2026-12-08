@@ -100,15 +100,22 @@ selon cet axe et le sens de sa flèche :
 
 | Flèche du GY-521 le long du manche | `--axes` |
 |---|---|
-| X vers la pointe (défaut) | `x,y,z` |
-| X vers la main | `-x,-y,z` |
-| Y vers la pointe | `y,-x,z` |
-| Y vers la main | `-y,x,z` |
+| X vers la pointe (défaut) | `-x,-y,z` |
+| X vers la main | `x,y,z` |
+| Y vers la pointe | `-y,x,z` |
+| Y vers la main | `y,-x,z` |
 
-**Vérification** : lancez `live` et tracez un trait vertical de haut en bas. Le
-trait doit descendre dans la fenêtre matplotlib. S'il monte, prenez la ligne
-« sens opposé » du tableau. La correspondance des axes n'a pas encore été
-vérifiée physiquement.
+Dans le repère du modèle, x va de la pointe vers la main. Ce tableau est
+vérifié par un test qui simule les rotations physiques de chaque montage
+(`tests/test_link.py`). Une première version avait les sens inversés : avec
+la flèche X vers la pointe, les chiffres sortaient retournés de haut en bas.
+
+**Vérification** : lancez `live` et tracez un trait vertical de haut en bas,
+puis un trait horizontal de gauche à droite. Dans la fenêtre matplotlib, le
+premier doit descendre et le second aller vers la droite. Sinon, la flèche du
+GY-521 n'est pas montée comme vous l'avez indiqué : vérifiez-la, ou prenez la
+ligne du sens opposé. Le tableau a été vérifié en simulation, pas encore sur la
+vraie baguette.
 
 ## Installation
 
@@ -243,7 +250,7 @@ Les rapports vont dans `reports/evaluations/<date>/` : `results.json`,
 | Gyroscope | ±2000 °/s, en °/s | ±2000 °/s, 16,4 LSB par °/s → °/s ; décalages mesurés au démarrage par l'Uno, puis estimation de dérive de magic_wand |
 | Accéléromètre | ±4 g, en g | ±4 g, 8192 LSB par g → g |
 | Filtre | BW d'environ 16 Hz (registre du LSM9DS1) | Filtre passe-bas (DLPF) du MPU6050 d'environ 20 Hz |
-| Axes | x le long du manche, trait à partir de y et z | `--axes` remet l'axe du manche sur x (voir le tableau) |
+| Axes | x le long du manche, de la pointe vers la main ; trait à partir de y et z | `--axes` remet l'axe du manche sur x (voir le tableau) |
 | Horodatage | FIFO du capteur | `micros()` de l'Uno à la lecture du signal DATA_RDY ; trous détectés par le PC |
 
 ## Protocole série

@@ -11,7 +11,7 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
 
 from magicwand.datasets import PUBLIC_DIGITS, public_strokes  # noqa: E402
-from magicwand.link import ImuSample, SampleStream, SerialLink  # noqa: E402
+from magicwand.link import AxisMap, ImuSample, SampleStream, SerialLink  # noqa: E402
 from magicwand.recognizer import Recognizer  # noqa: E402
 from magicwand.simulator import FakeUno, digit_motion  # noqa: E402
 from tests.test_model import MODEL_AVAILABLE  # noqa: E402
@@ -39,8 +39,10 @@ class SimulatedChainTest(unittest.TestCase):
         for label, strokes in strokes_by_label(4).items():
             for points in strokes:
                 recognizer = Recognizer(model)
+                axes = AxisMap()  # digit_motion returns sensor readings.
                 results = [r for k, (a, g) in enumerate(digit_motion(points))
-                           if (r := recognizer.push(ImuSample(k / 100, a, g, False), 0.0))]
+                           if (r := recognizer.push(ImuSample(k / 100, axes.apply(a),
+                                                              axes.apply(g), False), 0.0))]
                 total += 1
                 single += len(results) == 1
                 correct += len(results) == 1 and results[0].prediction.label == label

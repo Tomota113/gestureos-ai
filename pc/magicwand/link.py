@@ -19,15 +19,22 @@ class ImuSample:
     saturated: bool
 
 
-class AxisMap:
-    """Maps MPU6050 axes to the magic_wand frame, e.g. "x,-y,z".
+# GY-521 flat (chip up) at the tip of the wand, its X arrow toward the tip.
+DEFAULT_AXES = "-x,-y,z"
 
-    magic_wand (LSM9DS1 on the Nano 33 BLE Sense) draws with the rotations
-    about y and z; x runs along the wand shaft. The right mapping depends on
-    how the GY-521 is fixed on the wand and must be checked physically.
+
+class AxisMap:
+    """Maps MPU6050 axes to the magic_wand frame, e.g. "-x,-y,z".
+
+    magic_wand draws with the rotations about y and z and compensates the roll
+    about x with gravity, so only the sensor axis along the shaft and its sign
+    matter. In that frame x points from the tip toward the hand: with the
+    reference projection and its training strokes (+y = up), a tip moving down
+    must draw downward. Checked by simulating the physical rotations
+    (tests/test_link.py): an X arrow toward the tip needs "-x,-y,z".
     """
 
-    def __init__(self, spec="x,y,z"):
+    def __init__(self, spec=DEFAULT_AXES):
         parts = [p.strip() for p in spec.split(",")]
         if len(parts) != 3:
             raise ValueError("Axis map needs three comma-separated axes")
@@ -45,6 +52,13 @@ class AxisMap:
 
     def apply(self, vector):
         return tuple(s * vector[i] for i, s in zip(self.indices, self.signs))
+
+    def unapply(self, vector):
+        """Inverse of apply: magic_wand frame -> sensor axes."""
+        sensor = [0.0, 0.0, 0.0]
+        for value, i, s in zip(vector, self.indices, self.signs):
+            sensor[i] = s * value
+        return tuple(sensor)
 
 
 class SampleConverter:

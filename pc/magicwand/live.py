@@ -8,7 +8,7 @@ import itertools
 import re
 import time
 
-from .link import AxisMap, SampleStream, SerialLink
+from .link import DEFAULT_AXES, AxisMap, SampleStream, SerialLink
 from .model import DEFAULT_MODEL, NOTEBOOK_SCORE_THRESHOLD, DigitModel
 from .protocol import Ack, DeviceError, Header, Status, command_show
 from .recognizer import Recognizer
@@ -18,8 +18,9 @@ UNKNOWN_TEXT = "INCONNU"
 
 def add_common_arguments(parser):
     parser.add_argument("--port", help="Serial port of the Uno (e.g. /dev/ttyACM0, COM3)")
-    parser.add_argument("--axes", default="x,y,z",
-                        help="MPU6050 -> wand axis map, e.g. 'x,-y,z' (see README)")
+    parser.add_argument("--axes", default=DEFAULT_AXES,
+                        help=f"MPU6050 -> magic_wand axis map (default {DEFAULT_AXES}: GY-521 "
+                             "flat, X arrow toward the tip; see README)")
     parser.add_argument("--simulate", metavar="DIGITS",
                         help="Use a SIMULATED board drawing these public digits, e.g. 3,7,1")
 

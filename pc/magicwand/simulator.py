@@ -8,6 +8,7 @@ import re
 import threading
 import time
 
+from .link import DEFAULT_AXES, AxisMap
 from .protocol import seal
 
 RATE_HZ = 100
@@ -22,8 +23,12 @@ def _clamp(value, low, high):
 
 
 def digit_motion(points, *, rest_before=1.5, rest_after=1.5, gravity=(0.0, 0.0, 1.0),
-                 roll_dps=60.0, radius_m=0.25):
+                 roll_dps=60.0, radius_m=0.25, axes=DEFAULT_AXES):
     """SYNTHETIC wand motion that redraws a 2D stroke (int8 points, 119 Hz / 2).
+
+    Built in the magic_wand frame (x from the tip toward the hand, `gravity`
+    in that frame), then returned as the readings of a GY-521 mounted as
+    `axes` describes (default: flat, X arrow toward the tip).
 
     Inverts the magic_wand projection for gravity read as +1 g on z: the stroke
     x maps to -45 deg about z and y to +45 deg about y. Points are spaced
@@ -34,8 +39,9 @@ def digit_motion(points, *, rest_before=1.5, rest_after=1.5, gravity=(0.0, 0.0, 
     reference motion detector sums all three axes and a real wrist rolls, but
     the stroke projection ignores x, so the 2D stroke is unchanged. The
     centripetal (x) and tangential (y, z) accelerations of a sensor `radius_m`
-    from the wrist are added too: without accelerometer motion the reference
-    would keep re-estimating the gyroscope drift during the stroke.
+    from the wrist (at x = -radius_m) are added too: without accelerometer
+    motion the reference would keep re-estimating the gyroscope drift during
+    the stroke.
     """
     if len(points) < 2:
         raise ValueError("A stroke needs at least two points")
@@ -60,14 +66,17 @@ def digit_motion(points, *, rest_before=1.5, rest_after=1.5, gravity=(0.0, 0.0, 
         omega_squared = math.radians(gyro[1]) ** 2 + math.radians(gyro[2]) ** 2
         alpha_y = math.radians(gyro[1] - previous_gyro[1]) / period
         alpha_z = math.radians(gyro[2] - previous_gyro[2]) / period
-        accel = (gravity[0] - radius_m * omega_squared / 9.81,
-                 gravity[1] + radius_m * alpha_z / 9.81,
-                 gravity[2] - radius_m * alpha_y / 9.81)
+        # Specific force of a point at (-radius_m, 0, 0): centripetal toward the
+        # wrist (+x) and tangential alpha x r = (0, -R alpha_z, R alpha_y).
+        accel = (gravity[0] + radius_m * omega_squared / 9.81,
+                 gravity[1] - radius_m * alpha_z / 9.81,
+                 gravity[2] + radius_m * alpha_y / 9.81)
         motion.append((accel, gyro))
         previous_gyro = gyro
         previous = current
     motion += [(gravity, (0.0, 0.0, 0.0))] * int(rest_after * RATE_HZ)
-    return motion
+    mounting = AxisMap(axes)
+    return [(mounting.unapply(accel), mounting.unapply(gyro)) for accel, gyro in motion]
 
 
 class FakeUno:

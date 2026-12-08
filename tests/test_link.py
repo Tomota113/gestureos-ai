@@ -9,10 +9,12 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "pc"))
 
-from magicwand.link import AxisMap, SampleConverter, SampleStream, SerialLink  # noqa: E402
+from magicwand.link import (AxisMap, ImuSample, SampleConverter, SampleStream,  # noqa: E402
+                            SerialLink)
 from magicwand.protocol import (Ack, Data, DeviceError, Header, ProtocolError,  # noqa: E402
                                 Status, command_calibrate, command_ping,
                                 command_show, parse_line, seal)
+from magicwand.recognizer import Recognizer  # noqa: E402
 from magicwand.simulator import FakeUno  # noqa: E402
 from tests.test_firmware_core import build_native_test  # noqa: E402
 
@@ -113,6 +115,53 @@ class SimulatedLinkTest(unittest.TestCase):
             self.assertEqual(stream.lost_frames, 0)
         finally:
             link.close()
+
+
+class PhysicalAxesTest(unittest.TestCase):
+    """Physical rotations of the wand -> stroke direction, for each mounting of
+    the README table. World: F forward (toward the wall), L left, U up; the
+    GY-521 lies flat, chip up. A tip moving down is a rotation about +L, a tip
+    moving right a rotation about -U; at rest the accelerometer reads +1 g on U.
+    Strokes use +y = up (the training strokes: a "1" goes from y>0 to y<0)."""
+
+    F, L, U = (1, 0, 0), (0, 1, 0), (0, 0, 1)
+    NEG = staticmethod(lambda v: tuple(-c for c in v))
+    # Sensor axes (x, y, z) in world coordinates, with the --axes to use.
+    MOUNTINGS = {
+        "X toward the tip": ((F, L, U), "-x,-y,z"),
+        "X toward the hand": (((-1, 0, 0), (0, -1, 0), U), "x,y,z"),
+        "Y toward the tip": (((0, -1, 0), F, U), "-y,x,z"),
+        "Y toward the hand": ((L, (-1, 0, 0), U), "y,-x,z"),
+    }
+
+    @staticmethod
+    def stroke(axes_world, spec, rotation_axis):
+        def sensor(vector):
+            return tuple(sum(a * b for a, b in zip(axis, vector)) for axis in axes_world)
+        gravity = sensor((0, 0, 1))
+        moving = sensor(tuple(60 * c for c in rotation_axis))
+        rest = (0.0, 0.0, 0.0)
+        mapping, recognizer, result = AxisMap(spec), Recognizer(), None
+        motion = [rest] * 150 + [moving] * 60 + [rest] * 150
+        for k, gyro in enumerate(motion):
+            sample = ImuSample(k / 100, mapping.apply(gravity), mapping.apply(gyro), False)
+            result = recognizer.push(sample, 0.0) or result
+        return result.points[0], result.points[-1]
+
+    def test_mountings_draw_upright(self):
+        for name, (axes_world, spec) in self.MOUNTINGS.items():
+            with self.subTest(name):
+                start, end = self.stroke(axes_world, spec, self.L)        # Tip down.
+                self.assertLess(end[1] - start[1], -80)
+                self.assertLess(abs(end[0] - start[0]), 5)
+                start, end = self.stroke(axes_world, spec, self.NEG(self.U))  # Tip right.
+                self.assertGreater(end[0] - start[0], 80)
+                self.assertLess(abs(end[1] - start[1]), 5)
+
+    def test_default_is_x_toward_the_tip(self):
+        self.assertEqual(AxisMap().spec, self.MOUNTINGS["X toward the tip"][1])
+        mapping = AxisMap("-y, x, z")
+        self.assertEqual(mapping.unapply(mapping.apply((1, 2, 3))), (1, 2, 3))
 
 
 class ScriptedTransport:
