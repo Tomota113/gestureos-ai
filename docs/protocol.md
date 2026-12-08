@@ -19,8 +19,8 @@ Une ligne dont le CRC est faux est rejetée par le PC.
 | `S` | `S,<état>` | État : `boot`, `calibrating`, `calib_retry` (mouvement détecté pendant la calibration, reprise) |
 | `H` | `H,mw1,<rate_hz>,<acc_lsb_g>,<gyro_lsb_dps_x10>,<gox>,<goy>,<goz>,<calib>` | En-tête de flux, envoyé après chaque calibration. `calib` = `ok` ou `fail` |
 | `D` | `D,<seq>,<t_us>,<ax>,<ay>,<az>,<gx>,<gy>,<gz>,<sat>` | Un échantillon IMU |
-| `A` | `A,<id>,<t_us>` | Accusé d'une commande `G` (après l'écriture LCD) ou `P` |
-| `E` | `E,<code>` | Erreur : `imu_noack_sda<0|1|l>scl<0|1|l>` (rien ne répond en 0x68/0x69 ; état de chaque ligne : `1` = résistance de tirage externe détectée, donc module relié et alimenté sur cette ligne ; `0` = ligne flottante, fil non relié ; `l` = ligne maintenue à 0 V malgré le tirage interne : capteur bloqué ou court-circuit à GND), `imu_id_<xx>` (WHO_AM_I inattendu, en hexadécimal), `imu_config` (écriture/relecture de registre en échec), `i2c`, `bad_cmd`, `cmd_too_long` |
+| `A` | `A,<id>,<t_us>` | Accusé d'une commande `G` (une fois le texte affiché sur le LCD) ou `P` |
+| `E` | `E,<code>` | Erreur : `imu_noack_sda<0|1|l>scl<0|1|l>` (rien ne répond en 0x68/0x69 ; état de chaque ligne : `1` = résistance de tirage externe détectée, donc un module (GY-521 ou LCD, qui partagent le bus) relié et alimenté sur cette ligne ; `0` = ligne flottante, fil non relié ; `l` = ligne maintenue à 0 V malgré le tirage interne : capteur bloqué ou court-circuit à GND), `imu_id_<xx>` (WHO_AM_I inattendu, en hexadécimal), `imu_config` (écriture/relecture de registre en échec), `i2c`, `lcd_noack` (aucun LCD I2C trouvé au démarrage), `lcd_i2c` (écriture LCD refusée), `bad_cmd`, `cmd_too_long` |
 
 ### Champs de `H`
 
@@ -63,7 +63,7 @@ uniquement. Une ligne trop longue ou contenant un octet non imprimable donne
 
 | Commande | Effet | Réponse |
 |---|---|---|
-| `G,<id>,<texte>` | Affiche `MAGIC WAND IA` sur la ligne 1 et `<texte>` (1 à 16 caractères, virgules permises) sur la ligne 2 | `A,<id>,<t_us>` après l'écriture LCD |
+| `G,<id>,<texte>` | Affiche `MAGIC WAND IA` sur la ligne 1 et `<texte>` (1 à 16 caractères, virgules permises) sur la ligne 2 | `A,<id>,<t_us>` une fois le texte affiché |
 | `P,<id>` | Ping (mesure de l'aller-retour) | `A,<id>,<t_us>` |
 | `C` | Relance la calibration du gyroscope (ou la détection du capteur s'il était en erreur) | `S,calibrating` puis `H,…` |
 
@@ -87,6 +87,25 @@ Uno: A,1,9134001*…              (LCD : MAGIC WAND IA / CHIFFRE : 3)
 Si le MPU6050 n'est pas initialisé : `E,imu_noack_sda…scl…`, `E,imu_id_<xx>` ou `E,imu_config` (LCD : `ERREUR CAPTEUR / VERIF.
 CABLAGE`), avec une nouvelle tentative toutes les 2 s. Après 10 erreurs I2C
 consécutives : `E,i2c`, puis nouvelle détection du capteur.
+
+## LCD I2C
+
+Le LCD 16×2 est piloté par un module I2C PCF8574 (câblage standard du module :
+P0=RS, P1=RW, P2=E, P3=rétroéclairage, P4-P7=D4-D7), sur le même bus que le
+MPU6050 (A4/A5, 100 kHz, la limite du PCF8574). L'Uno cherche le module en
+0x27, 0x3F, puis 0x20-0x26 et 0x38-0x3E. Un caractère prend environ 0,65 ms
+sur le bus (une ligne environ 11 ms, plus que la période de 10 ms) : l'Uno
+n'écrit donc que les caractères qui changent, un par un, dans les 6 ms qui
+suivent chaque échantillon. Aucun échantillon n'est retardé ; un texte de
+16 caractères s'affiche en quelques périodes (environ 20 à 60 ms). L'accusé
+`A` d'une commande `G` part quand le texte est entièrement affiché ; si un
+nouveau `G` arrive avant, l'accusé du précédent part immédiatement.
+
+Sans LCD au démarrage : `E,lcd_noack`, le flux IMU continue et le LCD est
+recherché toutes les 2 s (sa réinitialisation, environ 60 ms, crée alors un trou
+dans les instants `t_us` sans perte de numéro de séquence). Une écriture refusée
+donne `E,lcd_i2c` et la même recherche. Les accusés `G` partent alors sans
+attendre l'affichage.
 
 Au démarrage du capteur (et à chaque nouvel essai), l'Uno libère d'abord le
 bus I2C : si SDA est maintenue basse, il envoie jusqu'à 18 impulsions sur SCL

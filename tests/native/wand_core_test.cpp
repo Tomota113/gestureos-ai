@@ -6,6 +6,7 @@
 
 #include "gyro_calibration.h"
 #include "lcd_text.h"
+#include "lcd_update.h"
 #include "wand_protocol.h"
 
 static int failures = 0;
@@ -128,6 +129,72 @@ static void testLcd() {
   }
 }
 
+// HD44780 seen as text + cursor (auto-increment), to check the updater.
+struct FakeLcd {
+  char text[2][17] = {"????????????????", "????????????????"};
+  int row = -1;
+  int column = -1;
+  int cursorMoves = 0;
+  void apply(const lcd_text::Write& write) {
+    if (write.moveCursor) {
+      row = write.row;
+      column = write.column;
+      ++cursorMoves;
+    }
+    CHECK(row == write.row && column == write.column);  // Never writes at a stale cursor.
+    text[row][column++] = write.c;
+  }
+  void clear() {
+    memset(text, ' ', sizeof(text));
+    text[0][16] = text[1][16] = '\0';
+    row = column = 0;
+  }
+};
+
+// Applies at most `limit` pending writes; returns how many were made.
+static int flush(lcd_text::Updater& updater, FakeLcd& lcd, int limit = 100) {
+  lcd_text::Write write;
+  int writes = 0;
+  while (writes < limit && updater.next(write)) {
+    lcd.apply(write);
+    updater.done(write);
+    ++writes;
+  }
+  return writes;
+}
+
+static void testLcdUpdater() {
+  FakeLcd lcd;
+  lcd_text::Updater updater;
+  updater.setTarget(lcd_text::render(lcd_text::Screen::Ready));
+  CHECK(updater.pending());
+  CHECK(flush(updater, lcd) == 32);  // Unknown screen: everything written.
+  CHECK(lcd.cursorMoves == 2);
+  CHECK(strcmp(lcd.text[0], "MAGIC WAND IA   ") == 0);
+  CHECK(strcmp(lcd.text[1], "PRET - TRACEZ   ") == 0);
+  CHECK(!updater.pending());
+
+  updater.setTarget(lcd_text::render(lcd_text::Screen::Result, "CHIFFRE : 3"));
+  CHECK(flush(updater, lcd) < 16);  // Top row unchanged; only differing characters.
+  CHECK(strcmp(lcd.text[0], "MAGIC WAND IA   ") == 0);
+  CHECK(strcmp(lcd.text[1], "CHIFFRE : 3     ") == 0);
+
+  // Update split over several sample periods, target replaced mid-way.
+  updater.setTarget(lcd_text::render(lcd_text::Screen::Result, "INCONNU"));
+  CHECK(flush(updater, lcd, 2) == 2);
+  updater.setTarget(lcd_text::render(lcd_text::Screen::Result, "CHIFFRE : 8"));
+  while (flush(updater, lcd, 3) > 0) {
+  }
+  CHECK(strcmp(lcd.text[1], "CHIFFRE : 8     ") == 0);
+
+  // After an LCD re-initialisation (screen cleared) everything is rewritten.
+  updater.invalidate();
+  lcd.clear();
+  CHECK(flush(updater, lcd) == 32);
+  CHECK(strcmp(lcd.text[0], "MAGIC WAND IA   ") == 0);
+  CHECK(strcmp(lcd.text[1], "CHIFFRE : 8     ") == 0);
+}
+
 int main(int argc, char** argv) {
   if (argc > 1 && strcmp(argv[1], "--emit") == 0) {
     char buffer[wand::kMaxFrameLength];
@@ -145,6 +212,7 @@ int main(int argc, char** argv) {
   testLineReader();
   testCalibration();
   testLcd();
+  testLcdUpdater();
   if (failures) {
     fprintf(stderr, "%d check(s) failed\n", failures);
     return 1;

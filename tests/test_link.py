@@ -163,8 +163,9 @@ class WaitHeaderTest(unittest.TestCase):
         self.assertIn("SDA (A4)", describe_device_frame(DeviceError("imu_noack_sda0scl1")))
         self.assertNotIn("SCL", describe_device_frame(DeviceError("imu_noack_sda0scl1")))
         self.assertIn("SDA (A4) maintenue", describe_device_frame(DeviceError("imu_noack_sdalscl1")))
-        self.assertIn("VCC/GND", describe_device_frame(DeviceError("imu_noack_sda1scl1")))
+        self.assertIn("4 fils du GY-521", describe_device_frame(DeviceError("imu_noack_sda1scl1")))
         self.assertIn("0x70", describe_device_frame(DeviceError("imu_id_70")))
+        self.assertIn("A4", describe_device_frame(DeviceError("lcd_noack")))
         self.assertIn("bad_cmd", describe_device_frame(DeviceError("bad_cmd")))
 
 

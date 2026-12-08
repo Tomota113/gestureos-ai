@@ -13,7 +13,7 @@ Baguette magique qui reconnaît les **chiffres 0 à 9 tracés en l'air**.
  MPU6050 ──I2C──► Arduino Uno ──USB série 115200──► PC Python
  (GY-521)          · lecture 100 Hz                  · réception + contrôle CRC
                    · calibration gyro                · rééchantillonnage 119 Hz
-                   · LCD 16×2 parallèle ◄── commande · trait 2D magic_wand
+                   · LCD 16×2 I2C ◄──────── commande · trait 2D magic_wand
                                             « G »    · image 32×32 → modèle TFLite
                                                      · tracé en direct (matplotlib)
 ```
@@ -26,7 +26,7 @@ ESP32 reste disponible dans Git sous le tag `esp32-m13`.
 
 | Vérifié sans matériel | À valider physiquement (non fait) |
 |---|---|
-| Firmware Uno compilé (PlatformIO) : RAM 889/2048 o, Flash 10 180/32 256 o | Câblage, flashage, démarrage du LCD et du MPU6050 |
+| Firmware Uno compilé (PlatformIO) : RAM 1000/2048 o, Flash 11 444/32 256 o ; flux IMU mesuré au repos sur la vraie carte (100,2 Hz, 0 trame perdue) | LCD I2C sur la vraie carte, tracés réels |
 | Tests natifs du cœur firmware (protocole, CRC, commandes, calibration, textes LCD) | Cadence réelle et pertes de trames sur la vraie liaison série |
 | Le décodeur Python accepte les trames produites par le code C++ réel | Sens des axes selon le montage du GY-521 sur la baguette |
 | Portage Python comparé au code officiel compilé : image identique bit à bit ; trait identique, à ±1 LSB près sur un point | Précision sur **vos** tracés et latence réelle geste → LCD |
@@ -40,66 +40,47 @@ capteur. Prévoyez de collecter vos tracés et de réentraîner (voir plus bas).
 
 ## Matériel et câblage
 
-Composants : Arduino Uno, module GY-521 (MPU6050), LCD 16×2 HD44780 (16
-broches, mode parallèle), potentiomètre de 10 kΩ pour le contraste (sinon voir
-la note), câble USB. **D0 et D1 restent libres** : c'est la liaison série avec
-le PC.
+Composants : Arduino Uno, module GY-521 (MPU6050), LCD 16×2 avec module I2C
+(PCF8574 soudé au dos, 4 broches GND/VCC/SDA/SCL), câble USB. **D0 et D1
+restent libres** : c'est la liaison série avec le PC. Le LCD et le GY-521
+partagent le même bus I2C (A4/A5) ; aucune autre broche n'est utilisée.
 
-### LCD 16×2 en mode 4 bits (bibliothèque LiquidCrystal)
+### Bus I2C partagé : LCD et GY-521
 
-| Broche LCD | Nom | Arduino Uno |
-|---|---|---|
-| 1 | VSS | GND |
-| 2 | VDD | 5V |
-| 3 | V0 (contraste) | curseur du potentiomètre de 10 kΩ (extrémités sur 5V et GND) |
-| 4 | RS | **D12** |
-| 5 | RW | **GND** (écriture seule) |
-| 6 | E | **D11** |
-| 7–10 | D0–D3 | non connectées |
-| 11 | D4 | **D5** |
-| 12 | D5 | **D4** |
-| 13 | D6 | **D3** |
-| 14 | D7 | **D2** |
-| 15 | A (rétroéclairage +) | 5V, via 220 Ω si le module n'a pas de résistance |
-| 16 | K (rétroéclairage −) | GND |
+| Signal | Arduino Uno | LCD I2C | GY-521 |
+|---|---|---|---|
+| 5 V | 5V | VCC | VCC (le module a son propre régulateur 3,3 V) |
+| Masse | GND | GND | GND |
+| Données | **A4** (SDA) | SDA | SDA |
+| Horloge | **A5** (SCL) | SCL | SCL |
+| — | — | — | AD0 : GND ou libre (adresse 0x68 ; 0x69 essayée aussi) ; INT, XDA, XCL libres |
 
-Sans potentiomètre : V0 directement sur GND fonctionne sur le module de ce
-projet (vérifié avec l'exemple HelloWorld de LiquidCrystal). Si l'affichage
-est trop sombre (carrés noirs), mettez une résistance d'environ 1 à 2,2 kΩ
-entre V0 et GND. Sur ce même module, le rétroéclairage (BLA) est branché sur
-3,3 V sans résistance.
-
-### MPU6050 (GY-521) en I2C
-
-| GY-521 | Arduino Uno |
-|---|---|
-| VCC | 5V (le module a son propre régulateur 3,3 V) |
-| GND | GND |
-| SCL | **A5** |
-| SDA | **A4** |
-| AD0 | GND ou non connectée (adresse 0x68 ; le firmware essaie aussi 0x69) |
-| INT, XDA, XCL | non connectées (le firmware interroge l'indicateur DATA_RDY) |
+L'Uno n'a qu'une broche 5V : passez par la platine. 5V vers la ligne
+d'alimentation `+`, GND vers la ligne `−`, puis A4 vers une rangée où arrivent les
+deux SDA, et A5 vers une autre rangée où arrivent les deux SCL. Sur une Uno R3,
+les broches SDA et SCL à côté d'AREF sont les mêmes que A4 et A5 : le LCD peut
+s'y brancher directement.
 
 ```
                  Arduino Uno
               ┌───────────────┐
    USB ◄──────┤ D0/D1 (libres)│
-              │           D12 ├──── LCD 4  RS
-              │           D11 ├──── LCD 6  E
-              │            D5 ├──── LCD 11 D4
-              │            D4 ├──── LCD 12 D5
-              │            D3 ├──── LCD 13 D6
-              │            D2 ├──── LCD 14 D7
-              │            A4 ├──── GY-521 SDA
-              │            A5 ├──── GY-521 SCL
-              │            5V ├──┬─ LCD 2, LCD 15 (via R), pot., GY-521 VCC
-              │           GND ├──┴─ LCD 1, 5, 16, pot., GY-521 GND
-              └───────────────┘     pot. curseur ── LCD 3 (V0)
+              │            5V ├──┬── LCD VCC ── GY-521 VCC
+              │           GND ├──┼── LCD GND ── GY-521 GND
+              │       A4 (SDA)├──┼── LCD SDA ── GY-521 SDA
+              │       A5 (SCL)├──┴── LCD SCL ── GY-521 SCL
+              └───────────────┘   (rangées communes sur la platine)
 ```
+
+Le firmware cherche le LCD aux adresses 0x27 et 0x3F (puis 0x20-0x26,
+0x38-0x3E) : aucune adresse à configurer. Si le LCD s'allume sans texte lisible,
+tournez le petit potentiomètre bleu au dos du module (contraste). Le cavalier
+du rétroéclairage doit rester en place. Les deux modules ont leurs résistances
+de rappel I2C ; ensemble elles restent dans les valeurs admises.
 
 Le GY-521 ne reste pas sur la platine : il est relié par 4 fils souples (VCC,
 GND, SCL, SDA) et fixé au bout de la baguette, tandis que l'Uno et le LCD restent
-posés. À 100 kHz, avec les résistances de rappel du module, 30 à 50 cm de fil
+posés. À 100 kHz, avec les résistances de rappel des modules, 30 à 50 cm de fil
 conviennent. Torsadez les 4 fils ensemble et immobilisez les connexions (ruban
 adhésif) : un faux contact sur SDA ou SCL coupe le flux (l'Uno signale
 `E,imu_noack…` et réessaie toutes les 2 s).
@@ -276,8 +257,9 @@ et commandes `G,<id>,<texte>` (affichage LCD), `P,<id>` (ping) et `C`
 
 ```
 firmware/uno/            Firmware Arduino Uno (PlatformIO)
-  src/                   main.cpp (boucle, LCD), mpu6050.* (pilote I2C)
-  lib/wand_core/         Protocole, calibration, textes LCD (testés nativement)
+  src/                   main.cpp (boucle), mpu6050.* et lcd_i2c.* (pilotes I2C),
+                         i2c_bus.* (bus partagé, déblocage)
+  lib/wand_core/         Protocole, calibration, textes et mise à jour LCD (testés nativement)
 pc/magicwand/            Paquet Python
   protocol.py link.py    Trames mw1, liaison série, unités, axes
   stroke.py raster.py    Portage de magic_wand (trait, image 32×32)

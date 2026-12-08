@@ -2,6 +2,8 @@
 
 #include <Wire.h>
 
+#include "i2c_bus.h"
+
 namespace {
 constexpr uint8_t kRegSampleRateDivider = 0x19;
 constexpr uint8_t kRegConfig = 0x1A;
@@ -13,53 +15,6 @@ constexpr uint8_t kRegAccelXHigh = 0x3B;
 constexpr uint8_t kRegPowerManagement1 = 0x6B;
 constexpr uint8_t kRegPowerManagement2 = 0x6C;
 constexpr uint8_t kRegWhoAmI = 0x75;
-
-// True if an external pull-up (the GY-521 resistors) pulls the line high:
-// discharge it, release it without the internal pull-up, read it 5 us later.
-// A floating, unconnected line stays low that briefly. The line is never
-// driven high (write LOW before switching to OUTPUT).
-bool hasExternalPullup(uint8_t pin) {
-  pinMode(pin, INPUT);
-  digitalWrite(pin, LOW);
-  pinMode(pin, OUTPUT);
-  delayMicroseconds(10);
-  pinMode(pin, INPUT);
-  delayMicroseconds(5);
-  return digitalRead(pin) == HIGH;
-}
-
-// 'l': held low despite the internal pull-up (a device or a short to GND);
-// '1': external pull-up seen; '0': none (line floating, wire not connected).
-char lineState(uint8_t pin) {
-  pinMode(pin, INPUT_PULLUP);
-  delayMicroseconds(10);
-  if (digitalRead(pin) == LOW) return 'l';
-  return hasExternalPullup(pin) ? '1' : '0';
-}
-
-// The MPU6050 is not reset with the Uno: a reset in the middle of a read
-// (opening the serial port does it) can leave it driving SDA low, waiting for
-// the clocks of the byte it was sending. Seen on the real board: the sensor
-// stayed silent for ~10 s after such resets. Clock SCL until SDA is released,
-// then send a STOP. Lines are only pulled low, never driven high.
-void recoverBus() {
-  pinMode(SDA, INPUT_PULLUP);
-  pinMode(SCL, INPUT_PULLUP);
-  delayMicroseconds(10);
-  for (uint8_t i = 0; i < 18 && digitalRead(SDA) == LOW; ++i) {
-    digitalWrite(SCL, LOW);  // Pull-up off, then pull the line low.
-    pinMode(SCL, OUTPUT);
-    delayMicroseconds(5);
-    pinMode(SCL, INPUT_PULLUP);
-    delayMicroseconds(5);
-  }
-  if (digitalRead(SDA) == LOW || digitalRead(SCL) == LOW) return;  // Left to the probe.
-  digitalWrite(SDA, LOW);  // STOP: SDA rises while SCL is high.
-  pinMode(SDA, OUTPUT);
-  delayMicroseconds(5);
-  pinMode(SDA, INPUT_PULLUP);
-  delayMicroseconds(5);
-}
 
 int16_t word(const uint8_t* bytes) {
   return static_cast<int16_t>((static_cast<uint16_t>(bytes[0]) << 8) | bytes[1]);
@@ -85,10 +40,7 @@ bool Mpu6050::writeChecked(uint8_t reg, uint8_t value) {
 }
 
 InitResult Mpu6050::begin() {
-  recoverBus();
-  Wire.begin();
-  Wire.setClock(100000);
-  Wire.setWireTimeout(3000, true);  // Never hang the loop on a stuck bus.
+  startI2cBus();
   address_ = 0;
   identity_ = 0;
   bool acknowledged = false;
@@ -106,8 +58,9 @@ InitResult Mpu6050::begin() {
   if (address_ == 0) {
     if (acknowledged) return InitResult::BadIdentity;
     Wire.end();  // Releases A4/A5 and their internal pull-ups for the probe.
-    sdaState_ = lineState(SDA);
-    sclState_ = lineState(SCL);
+    sdaState_ = probeI2cLine(SDA);
+    sclState_ = probeI2cLine(SCL);
+    startI2cBus();  // The LCD shares the bus.
     return InitResult::NoAck;
   }
 

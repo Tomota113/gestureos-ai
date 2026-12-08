@@ -1,14 +1,15 @@
 // Magic Wand IA - Arduino Uno: MPU6050 acquisition + LCD display only.
 // The recognition runs on the PC. Protocol: docs/protocol.md ("mw1").
-// Pins: LCD RS=12 E=11 D4=5 D5=4 D6=3 D7=2 (RW to GND), MPU6050 SDA=A4 SCL=A5.
-// D0/D1 are reserved for the USB serial link to the PC.
+// Pins: I2C bus SDA=A4 SCL=A5 shared by the MPU6050 and the LCD (PCF8574
+// backpack). D0/D1 are reserved for the USB serial link to the PC.
 #include <Arduino.h>
-#include <LiquidCrystal.h>
 #include <stdio.h>
-#include <string.h>
 
 #include "gyro_calibration.h"
+#include "i2c_bus.h"
+#include "lcd_i2c.h"
 #include "lcd_text.h"
+#include "lcd_update.h"
 #include "mpu6050.h"
 #include "wand_protocol.h"
 
@@ -17,6 +18,10 @@ constexpr uint32_t kBaud = 115200;
 constexpr uint8_t kMaxCalibrationAttempts = 5;
 constexpr uint8_t kMaxConsecutiveI2cErrors = 10;
 constexpr uint32_t kSensorRetryMs = 2000;
+constexpr uint32_t kLcdRetryMs = 2000;
+// LCD characters are written only within this time after a sample was read
+// (one character ~0.65 ms), so the next sample (10 ms period) is never missed.
+constexpr uint32_t kLcdWindowUs = 6000;
 // Samples ignored before each calibration: the gyroscope output settles after
 // wake-up (first hardware boot always failed the stillness check without it),
 // and the user gets time to put the wand down after a C command.
@@ -24,7 +29,8 @@ constexpr uint8_t kCalibrationSettleSamples = 50;
 
 enum class State { SensorError, Calibrating, Streaming };
 
-LiquidCrystal lcd(12, 11, 5, 4, 3, 2);
+LcdI2c lcd;
+lcd_text::Updater screen;
 Mpu6050 imu;
 wand::GyroCalibration calibration;
 wand::LineReader reader;
@@ -35,23 +41,14 @@ uint8_t settleSamples = 0;
 uint8_t consecutiveErrors = 0;
 uint16_t sequence = 0;
 uint32_t lastSensorRetryMs = 0;
+uint32_t lastLcdRetryMs = 0;
+uint32_t lastSampleUs = 0;
+int32_t pendingAck = -1;  // G command acknowledged once its text is on the LCD.
 char frame[wand::kMaxFrameLength];
 
-lcd_text::Frame shown = {};  // Rows on the LCD; empty strings force the first write.
-
-// Writes only the rows that changed: one 16-char row blocks the loop ~5 ms,
-// both rows ~11 ms, which exceeds the 10 ms sample period (a sample was lost).
-void show(lcd_text::Screen screen, const char* detail = nullptr) {
-  const lcd_text::Frame text = lcd_text::render(screen, detail);
-  if (strcmp(text.top, shown.top) != 0) {
-    lcd.setCursor(0, 0);
-    lcd.print(text.top);
-  }
-  if (strcmp(text.bottom, shown.bottom) != 0) {
-    lcd.setCursor(0, 1);
-    lcd.print(text.bottom);
-  }
-  shown = text;
+// Only sets the wanted screen; serviceLcd() writes it between samples.
+void show(lcd_text::Screen what, const char* detail = nullptr) {
+  screen.setTarget(lcd_text::render(what, detail));
 }
 
 void sendBody(int length) {
@@ -62,6 +59,10 @@ void sendBody(int length) {
 
 void sendText(const char* type, const char* value) {
   sendBody(snprintf(frame, sizeof(frame), "%s,%s", type, value));
+}
+
+void sendAck(uint16_t id) {
+  sendBody(snprintf(frame, sizeof(frame), "A,%u,%lu", id, static_cast<unsigned long>(micros())));
 }
 
 void enterSensorError(const char* reason) {
@@ -145,14 +146,14 @@ void handleCommand(const char* line, bool overflowed) {
   const wand::Command command = wand::parseCommand(line);
   switch (command.type) {
     case wand::CommandType::Show:
+      // Acknowledged by serviceLcd() once the text is on the LCD, so the PC
+      // measures the full path. A text replaced before that is acknowledged now.
+      if (pendingAck >= 0) sendAck(static_cast<uint16_t>(pendingAck));
+      pendingAck = command.id;
       show(lcd_text::Screen::Result, command.text);
-      // Acknowledged after the LCD write so the PC measures the full path.
-      sendBody(snprintf(frame, sizeof(frame), "A,%u,%lu", command.id,
-                        static_cast<unsigned long>(micros())));
       break;
     case wand::CommandType::Ping:
-      sendBody(snprintf(frame, sizeof(frame), "A,%u,%lu", command.id,
-                        static_cast<unsigned long>(micros())));
+      sendAck(command.id);
       break;
     case wand::CommandType::Calibrate:
       if (state == State::SensorError) {
@@ -185,6 +186,7 @@ void readSensor() {
     return;
   }
   if (result != ReadResult::Sample) return;
+  lastSampleUs = sample.timeUs;
   consecutiveErrors = 0;
   if (state == State::Calibrating) {
     if (settleSamples > 0) {
@@ -196,13 +198,49 @@ void readSensor() {
     streamSample(sample);
   }
 }
+// True while the I2C bus may be used for the LCD without delaying a sample.
+bool lcdWindowOpen() {
+  return state == State::SensorError || micros() - lastSampleUs < kLcdWindowUs;
+}
+
+void startLcd() {
+  lastLcdRetryMs = millis();
+  if (lcd.begin()) screen.invalidate();  // Cleared by the init: rewrite everything.
+}
+
+// Writes the LCD one character at a time inside the window after a sample.
+// A missing LCD is searched again every 2 s; the stream continues without it.
+void serviceLcd() {
+  if (!lcd.ready()) {
+    if (lcdWindowOpen() && millis() - lastLcdRetryMs >= kLcdRetryMs) startLcd();
+  } else {
+    lcd_text::Write write;
+    while (lcdWindowOpen() && screen.next(write)) {
+      if ((write.moveCursor && !lcd.setCursor(write.row, write.column)) ||
+          !lcd.write(write.c)) {
+        lcd.lost();
+        lastLcdRetryMs = millis();
+        sendText("E", "lcd_i2c");
+        break;
+      }
+      screen.done(write);
+    }
+  }
+  if (pendingAck >= 0 && (!lcd.ready() || !screen.pending())) {
+    sendAck(static_cast<uint16_t>(pendingAck));
+    pendingAck = -1;
+  }
+}
 }  // namespace
 
 void setup() {
   Serial.begin(kBaud);
-  lcd.begin(16, 2);
+  startI2cBus();
+  startLcd();
   show(lcd_text::Screen::Boot);
   sendText("S", "boot");
+  if (!lcd.ready()) sendText("E", "lcd_noack");
+  serviceLcd();
   initSensor();
 }
 
@@ -210,7 +248,8 @@ void loop() {
   readCommands();
   if (state == State::SensorError) {
     if (millis() - lastSensorRetryMs >= kSensorRetryMs) initSensor();
-    return;
+  } else {
+    readSensor();
   }
-  readSensor();
+  serviceLcd();
 }

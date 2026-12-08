@@ -65,11 +65,11 @@ def describe_device_frame(frame):
             causes.append(f"{' et '.join(held)} maintenue à 0 V : capteur bloqué après un "
                           "redémarrage, court-circuit à GND ou SDA/SCL inversés")
         if floating:
-            causes.append(f"{' et '.join(floating)} sans résistance de rappel : fil débranché "
-                          "ou mauvais contact entre l'Uno et le GY-521")
+            causes.append(f"{' et '.join(floating)} sans résistance de rappel : aucun module "
+                          "relié sur cette ligne, fil débranché ou mauvais contact")
         if not causes:
-            causes.append("lignes I2C tirées au 5 V : vérifiez VCC/GND du GY-521 et que AD0 "
-                          "est libre")
+            causes.append("lignes I2C tirées au 5 V par un module (GY-521 ou LCD) : vérifiez "
+                          "les 4 fils du GY-521 (VCC, GND, SDA, SCL) et que AD0 est libre")
         return (f"ERREUR capteur : le MPU6050 ne répond pas ({' ; '.join(causes)}). "
                 "Nouvel essai toutes les 2 s.")
     match = re.fullmatch(r"imu_id_([0-9a-f]{2})", code)
@@ -77,6 +77,10 @@ def describe_device_frame(frame):
         return (f"ERREUR capteur : WHO_AM_I = 0x{match.group(1)} au lieu de 0x68 "
                 "(ce n'est pas un MPU6050).")
     return {"imu_config": "ERREUR capteur : configuration refusée (contact I2C instable ?).",
+            "lcd_noack": "LCD I2C introuvable (adresses 0x20-0x27, 0x38-0x3F) : vérifiez ses "
+                         "4 fils (GND, VCC, SDA sur A4, SCL sur A5). Le flux continue sans "
+                         "affichage ; nouvel essai toutes les 2 s.",
+            "lcd_i2c": "LCD I2C : écriture refusée (faux contact ?). Nouvel essai toutes les 2 s.",
             "i2c": "ERREUR I2C répétée en cours de flux (contact instable ?), redétection.",
             }.get(code, f"ERREUR Uno : {code}")
 
