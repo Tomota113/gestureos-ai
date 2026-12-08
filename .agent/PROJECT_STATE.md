@@ -30,3 +30,4 @@ J8 (2026-12-06, user-approved flash): real Uno run. IMU detected, calibration OK
 J8b (2026-12-06): I2C bus recovery at sensor init (MPU6050 stuck holding SDA after a Uno reset mid-read, ~10 s outage seen), wait_header skips pre-boot frames and reports S/E, CRC-checked frame recovery after reset noise. 11 of 12 real openings: H in 4.25 s with no E; the remaining one fixed on the PC side. 29 tests OK.
 
 J9 (2026-12-08): user switched to an I2C LCD (PCF8574) on the MPU6050 bus; parallel pins D2-D5, D11, D12 freed. Firmware driver + incremental non-blocking updater (native tests); docs/protocol.md section LCD I2C; README wiring table. Built, not flashed.
+J9 flashed 2026-12-08: LCD I2C found, 0 seq gaps, dt max 10.4 ms with LCD updates, G ack 31-42 ms. Visual check pending.
