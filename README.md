@@ -1,3 +1,26 @@
+<div align="center">
+
+# ✋ GestureOS AI — TinyML Embedded Gesture Controller (ESP32 + MPU6050)
+
+[![ESP32](https://img.shields.io/badge/MCU-ESP32%20(Arduino%2FPlatformIO)-E7352C?style=for-the-badge&logo=espressif&logoColor=white)](firmware/)
+[![Tests](https://img.shields.io/badge/Python%20Suite-100%20Tests%20Passing-16A34A?style=for-the-badge)](tests/)
+[![Pipeline](https://img.shields.io/badge/Features-64D%20DSP%20%2B%20UNKNOWN%20Rejection-0F766E?style=for-the-badge)](src/gestureos/)
+
+**Local-first TinyML gesture controller built on ESP32 + MPU6050 IMU + LCD 1602, featuring session/subject-isolated dataset splitting, 64-feature signal preprocessing, explicit `UNKNOWN` gesture rejection, and multi-mode control (`ROBOT`, `SMART CONTROL`, `PRESENTATION`, `GAME`, `MACRO`, `CUSTOM`).**
+
+</div>
+
+### Executive Summary & Honest Project Status (English)
+
+- **Hardware & Firmware:** Two PlatformIO firmware profiles compile cleanly for ESP32-D0WDQ6 (`imu` benchmark streaming + bounded `dataset` collection with CRC verification) plus software-ready LCD 1602 mode rendering.
+- **ML & Evaluation Pipeline Ready:** Session/subject-aware dataset loader, 64-feature preprocessing with train-only normalization fit, `RF / SVM / MLP` training runner, and explicit `UNKNOWN` confidence-threshold search on validation splits.
+- **Verified Testing:** **100 automated Python unit tests** passing + native C++ tests passing; real MPU6050 serial captures re-verified through the replay engine.
+- **Current Milestone Status:** Physical data collection has started; full multi-subject model training, final accuracy benchmarks, and actuator execution are the next hardware milestones.
+
+*Full French milestone log, hardware wiring guides, and reproduction steps follow below.*
+
+---
+
 # GestureOS AI
 
 Contrôleur gestuel TinyML sur ESP32 + MPU6050, avec interface LCD 1602.
